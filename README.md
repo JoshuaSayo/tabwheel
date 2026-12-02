@@ -26,7 +26,8 @@ A quick Alt+Tab tap (release before the wheel appears) jumps straight to your pr
 **Easiest:** download `TabWheel.exe` from the latest [Release](../../releases/latest). It's standalone,
 so it needs nothing installed. (Every push to main also builds one; see the **Actions** tab.)
 
-To publish a new release, push a tag: `git tag v0.2.0 && git push origin v0.2.0`.
+To publish a new release, bump `<Version>` in `src/TabWheel.csproj` and merge to main. The build
+then creates a release `v<Version>` with the exe attached.
 
 **From source:**
 

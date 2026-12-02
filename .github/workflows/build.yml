@@ -3,7 +3,6 @@ name: Build
 on:
   push:
     branches: [main]
-    tags: ['v*']   # pushing a tag like v0.2.0 publishes a GitHub Release with the exe
   pull_request:
   workflow_dispatch:
 
@@ -38,9 +37,19 @@ jobs:
           name: TabWheel-win-x64
           path: dist/TabWheel.exe
 
+      # On main, publish a GitHub Release named after <Version> in src/TabWheel.csproj,
+      # unless that version was already released. Bump <Version> to ship a new release.
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/TabWheel.exe --repo "$GITHUB_REPOSITORY" --title "TabWheel $GITHUB_REF_NAME" --generate-notes
+        run: |
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' src/TabWheel.csproj)
+          tag="v${version}"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $tag already exists. Bump <Version> in src/TabWheel.csproj to publish a new one."
+          else
+            gh release create "$tag" dist/TabWheel.exe --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --title "TabWheel $tag" --generate-notes
+          fi
