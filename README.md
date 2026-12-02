@@ -23,8 +23,10 @@ A quick Alt+Tab tap (release before the wheel appears) jumps straight to your pr
 
 ## Build and run
 
-**Easiest:** open the repo's **Actions** tab, pick the latest green "Build" run, and download the
-`TabWheel-win-x64` artifact. It contains a standalone `TabWheel.exe` that needs nothing installed.
+**Easiest:** download `TabWheel.exe` from the latest [Release](../../releases/latest). It's standalone,
+so it needs nothing installed. (Every push to main also builds one; see the **Actions** tab.)
+
+To publish a new release, push a tag: `git tag v0.2.0 && git push origin v0.2.0`.
 
 **From source:**
 
