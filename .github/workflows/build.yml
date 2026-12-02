@@ -6,6 +6,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: windows-latest
@@ -33,3 +36,20 @@ jobs:
         with:
           name: TabWheel-win-x64
           path: dist/TabWheel.exe
+
+      # On main, publish a GitHub Release named after <Version> in src/TabWheel.csproj,
+      # unless that version was already released. Bump <Version> to ship a new release.
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' src/TabWheel.csproj)
+          tag="v${version}"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $tag already exists. Bump <Version> in src/TabWheel.csproj to publish a new one."
+          else
+            gh release create "$tag" dist/TabWheel.exe --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --title "TabWheel $tag" --generate-notes
+          fi
