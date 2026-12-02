@@ -13,7 +13,10 @@
     <RootNamespace>TabWheel</RootNamespace>
     <StartupObject>TabWheel.Program</StartupObject>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
+    <!-- The repo uses SHA-256 git objects, which the SDK's Source Link git reader can't parse yet. -->
+    <EnableSourceLink>false</EnableSourceLink>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
   </PropertyGroup>
 
 </Project>

@@ -16,7 +16,10 @@ internal sealed class WheelControl : FrameworkElement
 
     public List<WheelItem> Items { get; private set; } = new();
     public int Selected { get; private set; } = -1;
-    public int Tab { get; set; }               // 0 = APPS, 1 = PINNED
+    public int Tab { get; set; }
+    public IReadOnlyList<string> TabNames { get; set; } = new[] { "APPS", "PINNED" };
+    /// <summary>Draw a small screen-number badge on each icon (more than one monitor).</summary>
+    public bool ShowScreenBadges { get; set; }
     public string EmptyText { get; set; } = "";
     public double Radius { get; set; } = 250;
 
@@ -48,6 +51,7 @@ internal sealed class WheelControl : FrameworkElement
     private static readonly Brush White = Brushes.White;
     private static readonly Brush Dim = Frozen(new SolidColorBrush(Color.FromArgb(0xA0, 0xFF, 0xFF, 0xFF)));
     private static readonly Brush Faint = Frozen(new SolidColorBrush(Color.FromArgb(0x70, 0xFF, 0xFF, 0xFF)));
+    private static readonly Brush BadgeBrush = Frozen(new SolidColorBrush(Color.FromArgb(0xF0, 0x1C, 0x1E, 0x24)));
     private static readonly Brush Ghost = Frozen(new SolidColorBrush(Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF)));
     private static readonly Brush Shadow = Frozen(new RadialGradientBrush(new GradientStopCollection
     {
@@ -249,6 +253,9 @@ internal sealed class WheelControl : FrameworkElement
                 dc.DrawText(letter, new Point(p.X - letter.Width / 2, iconRect.Top + (size - letter.Height) / 2));
             }
 
+            if (ShowScreenBadges && item.Screen > 0)
+                DrawScreenBadge(dc, iconRect, item.Screen, ppd);
+
             var label = Text($"{idx + 1}/{Items.Count}", Regular, 9.5, hv > 0.5 ? White : Faint, ppd);
             dc.DrawText(label, new Point(p.X - label.Width / 2, iconRect.Bottom + 3));
             dc.Pop();
@@ -293,21 +300,69 @@ internal sealed class WheelControl : FrameworkElement
     private void DrawTabs(DrawingContext dc, Point c, double ppd)
     {
         double y = c.Y + 24;
-        var apps = Text("APPS", Bold, 10, Tab == 0 ? White : Faint, ppd);
-        var pinned = Text("PINNED", Bold, 10, Tab == 1 ? White : Faint, ppd);
+        double r = Radius * 0.42;
+        int n = TabNames.Count;
+        if (n == 0) return;
 
-        double gap = 10;
-        double ax = c.X - gap - apps.Width;
-        double px = c.X + gap;
-        dc.DrawText(apps, new Point(ax, y));
-        dc.DrawText(pinned, new Point(px, y));
+        var labels = new FormattedText[n];
+        double total = 0, gap = 12;
+        for (int i = 0; i < n; i++)
+        {
+            labels[i] = Text(ShortLabel(TabNames[i]), Bold, 9.5, i == Tab ? White : Faint, ppd);
+            total += labels[i].Width;
+        }
+        total += gap * (n - 1);
 
-        // underline the active tab
-        var (ux, uw) = Tab == 0 ? (ax, apps.Width) : (px, pinned.Width);
-        dc.DrawRoundedRectangle(new SolidColorBrush(_accent), null, new Rect(ux, y + apps.Height + 3, uw, 2), 1, 1);
+        // Room inside the centre disc at this height, minus space for the Q / E key hints.
+        double dy = 24 + labels[0].Height;
+        double room = 2 * Math.Sqrt(Math.Max(0, r * r - dy * dy)) - 50;
+        var accent = new SolidColorBrush(_accent);
+        double h = labels[0].Height;
 
-        DrawKey(dc, "Q", new Point(ax - 22, y + apps.Height / 2), ppd);
-        DrawKey(dc, "E", new Point(px + pinned.Width + 22, y + apps.Height / 2), ppd);
+        double left, right;
+        if (total <= room)
+        {
+            // All tabs in a row, active one underlined.
+            double x = c.X - total / 2;
+            left = x;
+            for (int i = 0; i < n; i++)
+            {
+                dc.DrawText(labels[i], new Point(x, y));
+                if (i == Tab)
+                    dc.DrawRoundedRectangle(accent, null, new Rect(x, y + h + 3, labels[i].Width, 2), 1, 1);
+                x += labels[i].Width + gap;
+            }
+            right = x - gap;
+        }
+        else
+        {
+            // Too many to fit: show the active tab, with a dot per tab underneath.
+            var active = labels[Tab];
+            left = c.X - active.Width / 2;
+            right = c.X + active.Width / 2;
+            dc.DrawText(active, new Point(left, y));
+            dc.DrawRoundedRectangle(accent, null, new Rect(left, y + h + 3, active.Width, 2), 1, 1);
+            double dotsW = (n - 1) * 8;
+            for (int i = 0; i < n; i++)
+                dc.DrawEllipse(i == Tab ? White : Faint, null, new Point(c.X - dotsW / 2 + i * 8, y + h + 13), 1.8, 1.8);
+        }
+
+        DrawKey(dc, "Q", new Point(left - 17, y + h / 2), ppd);
+        DrawKey(dc, "E", new Point(right + 17, y + h / 2), ppd);
+    }
+
+    private static string ShortLabel(string name)
+    {
+        name = name.ToUpperInvariant();
+        return name.Length <= 12 ? name : name[..11] + "…";
+    }
+
+    private void DrawScreenBadge(DrawingContext dc, Rect icon, int screen, double ppd)
+    {
+        var centre = new Point(icon.Right - 2, icon.Bottom - 2);
+        dc.DrawEllipse(BadgeBrush, new Pen(new SolidColorBrush(_accent), 1.2), centre, 7, 7);
+        var t = Text(screen.ToString(CultureInfo.InvariantCulture), Bold, 8.5, White, ppd);
+        dc.DrawText(t, new Point(centre.X - t.Width / 2, centre.Y - t.Height / 2));
     }
 
     private static void DrawKey(DrawingContext dc, string key, Point centre, double ppd)

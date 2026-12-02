@@ -20,6 +20,8 @@ internal sealed class WheelItem
     public string Name = "";       // big text in the centre
     public string Subtitle = "";   // window title in the centre
     public ImageSource? Icon;
+    public Guid DesktopId;         // virtual desktop the window is on
+    public int Screen;             // 1-based monitor number, 0 = unknown
 }
 
 internal static class WindowList
@@ -27,8 +29,11 @@ internal static class WindowList
     private static readonly Dictionary<string, string> NameCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<string, ImageSource?> IconCache = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Visible app windows in Alt+Tab order (most recently used first).</summary>
-    public static List<WheelItem> GetWindows(IntPtr exclude)
+    /// <summary>
+    /// App windows in Alt+Tab order (most recently used first), from every virtual desktop.
+    /// Windows on the current desktop get <paramref name="currentDesktop"/> as their DesktopId.
+    /// </summary>
+    public static List<WheelItem> GetWindows(IntPtr exclude, Guid currentDesktop, ICollection<Guid> otherDesktops, List<ScreenInfo> screens)
     {
         var result = new List<WheelItem>();
         IntPtr shell = GetShellWindow();
@@ -45,7 +50,16 @@ internal static class WindowList
                 if ((ex & WS_EX_TOOLWINDOW) != 0 || (ex & WS_EX_NOACTIVATE) != 0) return true;
                 if (GetWindow(h, GW_OWNER) != IntPtr.Zero) return true;
             }
-            if (IsCloaked(h)) return true;
+
+            // Windows hides ("cloaks") windows on other virtual desktops. Keep those, skip anything else that's cloaked.
+            Guid desktop = currentDesktop;
+            int cloaked = GetCloaked(h);
+            if (cloaked != 0)
+            {
+                if ((cloaked & DWM_CLOAKED_SHELL) == 0 || otherDesktops.Count == 0) return true;
+                desktop = VirtualDesktops.GetWindowDesktop(h);
+                if (desktop == currentDesktop || !otherDesktops.Contains(desktop)) return true;
+            }
 
             int len = GetWindowTextLength(h);
             if (len == 0) return true;
@@ -79,6 +93,8 @@ internal static class WindowList
                 Name = exe != null ? GetAppName(exe, title) : title,
                 Subtitle = title,
                 Icon = exe != null ? GetIcon(exe) : null,
+                DesktopId = desktop,
+                Screen = screens.Count > 1 ? Screens.NumberOf(h, screens) : 0,
             });
             return true;
         }, IntPtr.Zero);

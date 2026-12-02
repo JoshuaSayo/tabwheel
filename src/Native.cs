@@ -35,7 +35,10 @@ internal static class Native
     public const int VK_RMENU = 0xA5;
     /// <summary>Unassigned virtual key, injected to stop the foreground app from opening its menu bar when Alt is released.</summary>
     public const byte VK_DUMMY = 0xE8;
+    public const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
     public const uint KEYEVENTF_KEYUP = 0x0002;
+    public const byte VK_LCONTROL = 0xA2;
+    public const byte VK_LWIN = 0x5B;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct KBDLLHOOKSTRUCT
@@ -129,6 +132,14 @@ internal static class Native
     [DllImport("user32.dll")]
     public static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
 
+    [DllImport("user32.dll")]
+    public static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
+
+    public delegate bool MonitorEnumProc(IntPtr hMonitor, IntPtr hdcMonitor, ref RECT lprcMonitor, IntPtr dwData);
+
+    [DllImport("user32.dll")]
+    public static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr lprcClip, MonitorEnumProc lpfnEnum, IntPtr dwData);
+
     // ---- windows ----
     public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
@@ -139,6 +150,8 @@ internal static class Native
     public const long WS_EX_NOACTIVATE = 0x08000000;
     public const int SW_RESTORE = 9;
     public const int DWMWA_CLOAKED = 14;
+    /// <summary>Cloaked by the shell: this is how Windows hides windows that live on another virtual desktop.</summary>
+    public const int DWM_CLOAKED_SHELL = 0x2;
     public const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
 
     public static readonly IntPtr HWND_TOPMOST = new(-1);
@@ -264,9 +277,10 @@ internal static class Native
         finally { CloseHandle(h); }
     }
 
-    public static bool IsCloaked(IntPtr hwnd)
+    /// <summary>DWM cloak flags for a window (0 = visible).</summary>
+    public static int GetCloaked(IntPtr hwnd)
     {
-        return DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0;
+        return DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 ? cloaked : 0;
     }
 
     public static RECT MonitorRectFromCursor(out POINT cursor)
@@ -300,6 +314,18 @@ internal static class Native
 
         if (GetForegroundWindow() != hwnd)
             SwitchToThisWindow(hwnd, true);
+    }
+
+    /// <summary>Press Ctrl+Win+Left/Right, the built-in shortcut for moving between virtual desktops.</summary>
+    public static void TapSwitchDesktop(bool right)
+    {
+        byte arrow = (byte)(right ? VK_RIGHT : VK_LEFT);
+        keybd_event(VK_LCONTROL, 0, 0, UIntPtr.Zero);
+        keybd_event(VK_LWIN, 0, KEYEVENTF_EXTENDEDKEY, UIntPtr.Zero);
+        keybd_event(arrow, 0, KEYEVENTF_EXTENDEDKEY, UIntPtr.Zero);
+        keybd_event(arrow, 0, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP, UIntPtr.Zero);
+        keybd_event(VK_LWIN, 0, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP, UIntPtr.Zero);
+        keybd_event(VK_LCONTROL, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
     }
 
     /// <summary>Press and release an unused key so a lone Alt release doesn't open the target app's menu bar.</summary>
