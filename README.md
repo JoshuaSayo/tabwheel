@@ -14,12 +14,23 @@ Crisp click sounds included, and the wheel animates at your monitor's refresh ra
 | Move the mouse | Point at a slice to select it (the cursor is hidden and kept near the centre) |
 | Release `Alt` | Switch to the selected app ("equip") |
 | Left click / `Enter` | Switch right away |
-| `Q` / `E` | Switch between the **APPS** and **PINNED** tabs |
+| `Q` / `E` | Switch tabs: one per virtual desktop (or **APPS** if you only use one), plus **PINNED** |
 | `P` | Pin or unpin the selected app (pinned apps launch if they aren't running) |
 | Mouse wheel | Next page, when you have more than 10 windows |
 | `Esc` / right click | Close without switching |
 
 A quick Alt+Tab tap (release before the wheel appears) jumps straight to your previous window, like normal.
+
+### Multiple monitors
+
+Every screen freezes and blurs, and the wheel opens on the screen your mouse is on. With more than one
+screen, each icon gets a small badge (1, 2, ...) showing which screen that window is on, numbered left to right.
+
+### Virtual desktops
+
+If you use virtual desktops (Win+Tab, Ctrl+Win+Left/Right), each desktop gets its own tab, named after
+the desktop. The wheel opens on the desktop you're on. Press `Q`/`E` to see the apps on another desktop.
+Picking one slides you over to that desktop and focuses the app.
 
 ## Build and run
 
@@ -64,7 +75,9 @@ the app. Errors, if any, are logged to `%AppData%\TabWheel\error.log`.
 | --- | --- |
 | Global low-level keyboard hook (`WH_KEYBOARD_LL`) on its own thread. Swallows Tab while Alt is held, so Windows' own switcher never appears. | `src/KeyboardHook.cs` |
 | Lists Alt+Tab-eligible windows in most-recently-used order (skips tool windows, cloaked/suspended Store apps, etc.) and gets 48px shell icons. | `src/WindowList.cs` |
-| Full-screen, never-focused overlay. Grabs a screenshot of the monitor, shows a tiny grayscale copy stretched back up with a GPU blur, drives the per-frame loop from `CompositionTarget.Rendering`. | `src/OverlayWindow.cs` |
+| Full-screen, never-focused backdrop per monitor: a screenshot that fades to a tiny grayscale copy stretched back up with a GPU blur. | `src/BackdropWindow.cs` |
+| The wheel's backdrop. Builds tabs from virtual desktops and drives the per-frame loop from `CompositionTarget.Rendering`. | `src/OverlayWindow.cs` |
+| Virtual desktops (documented `IVirtualDesktopManager` + Explorer's registry key for names/order) and monitor numbering. | `src/Desktops.cs` |
 | The wheel itself, drawn immediate-mode each frame: sliding highlight wedge, hover pop, labels, tabs. | `src/WheelControl.cs` |
 | Click/equip/open sounds synthesised in code and played from memory with `PlaySound`. | `src/Sounds.cs` |
 | Tray icon, single instance, start-with-Windows. | `src/Program.cs` |

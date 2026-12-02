@@ -3,73 +3,59 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
-using System.Windows.Shapes;
 using System.Windows.Threading;
 using static TabWheel.Native;
 
 namespace TabWheel;
 
 /// <summary>
-/// Full-screen overlay on the monitor under the cursor: a frozen, blurred, grayscale copy of the screen
-/// with the wheel on top. It never takes focus, so the app you were in stays active until you switch.
+/// The backdrop on the monitor under the cursor, with the wheel on top. Also runs the show:
+/// other monitors get a plain <see cref="BackdropWindow"/>, tabs map to virtual desktops, and so on.
+/// Nothing here ever takes focus, so the app you were in stays active until you switch.
 /// </summary>
-internal sealed class OverlayWindow : Window
+internal sealed class OverlayWindow : BackdropWindow
 {
     private const double FlickRadius = 140; // DIPs: cursor is kept inside this circle
     private const double DeadZone = 26;     // DIPs: smaller movements don't change the selection
+    private const string PinnedHint = "No pinned apps yet.\nPress P on an app to pin it.";
 
-    private readonly Image _sharp = new() { Stretch = Stretch.Fill };
-    private readonly Image _blur = new() { Stretch = Stretch.Fill };
-    private readonly Rectangle _dim = new() { Fill = new SolidColorBrush(Color.FromArgb(0x78, 0x05, 0x06, 0x08)) };
+    private sealed class TabDef
+    {
+        public string Name = "";
+        public Guid? Desktop;   // null = every window
+        public bool Pinned;
+    }
+
     private readonly WheelControl _wheel = new();
     private readonly KeyboardHook _hook;
     private readonly Settings _settings;
+    private readonly List<BackdropWindow> _others = new(); // backdrops for the other monitors (pooled)
+    private int _othersShown;
 
-    private IntPtr _hwnd;
-    private RECT _monitor;
     private POINT _savedCursor;
     private double _dpi = 1;
     private bool _open;
     private TimeSpan _lastFrame;
+
+    private List<WheelItem> _all = new();
+    private List<DesktopInfo> _desktops = new();
+    private Guid _currentDesktop;
+    private List<TabDef> _tabs = new();
     private int _tab;
-    private List<WheelItem> _windows = new();
+    private int _homeTab; // the tab for the desktop you're on
 
     public OverlayWindow(KeyboardHook hook, Settings settings)
     {
         _hook = hook;
         _settings = settings;
-
         Title = "TabWheel overlay";
-        WindowStyle = WindowStyle.None;
-        ResizeMode = ResizeMode.NoResize;
-        ShowInTaskbar = false;
-        ShowActivated = false;
-        Topmost = true;
-        AllowsTransparency = false; // opaque: we paint our own screenshot, which is much faster
-        Background = Brushes.Black;
-        Cursor = Cursors.None;
-        WindowStartupLocation = WindowStartupLocation.Manual;
-
-        _blur.Effect = new BlurEffect { Radius = 22, KernelType = KernelType.Gaussian, RenderingBias = RenderingBias.Performance };
-        RenderOptions.SetBitmapScalingMode(_blur, BitmapScalingMode.Linear);
-        RenderOptions.SetBitmapScalingMode(_sharp, BitmapScalingMode.NearestNeighbor);
 
         _wheel.Radius = settings.Radius;
         try { _wheel.SetAccent((Color)ColorConverter.ConvertFromString(settings.Accent)); } catch { }
         _wheel.SelectionChanged += Sounds.Tick;
-
-        var grid = new Grid();
-        grid.Children.Add(_sharp);
-        grid.Children.Add(_blur);
-        grid.Children.Add(_dim);
-        grid.Children.Add(_wheel);
-        Content = grid;
+        Root.Children.Add(_wheel);
 
         MouseLeftButtonDown += (_, _) => { if (_open) Commit(); };
         MouseRightButtonDown += (_, _) => { if (_open) Cancel(); };
@@ -78,21 +64,21 @@ internal sealed class OverlayWindow : Window
         _hook.Command += cmd => Dispatcher.InvokeAsync(() => Handle(cmd), DispatcherPriority.Send);
     }
 
-    protected override void OnSourceInitialized(EventArgs e)
+    /// <summary>Create every window we'll need up front so the first Alt+Tab is instant.</summary>
+    public void PrewarmAll()
     {
-        base.OnSourceInitialized(e);
-        _hwnd = new WindowInteropHelper(this).Handle;
-        long ex = GetWindowLongPtr(_hwnd, GWL_EXSTYLE).ToInt64();
-        ex |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-        SetWindowLongPtr(_hwnd, GWL_EXSTYLE, new IntPtr(ex));
+        Prewarm();
+        int extra = Math.Max(0, Screens.GetAll().Count - 1);
+        while (_others.Count < extra) NewOtherBackdrop().Prewarm();
     }
 
-    /// <summary>Create the window once up front so the first Alt+Tab is instant.</summary>
-    public void Prewarm()
+    private BackdropWindow NewOtherBackdrop()
     {
-        Left = -32000; Top = -32000; Width = 1; Height = 1;
-        Show();
-        Hide();
+        var w = new BackdropWindow();
+        w.MouseLeftButtonDown += (_, _) => { if (_open) Commit(); };
+        w.MouseRightButtonDown += (_, _) => { if (_open) Cancel(); };
+        _others.Add(w);
+        return w;
     }
 
     private void Handle(WheelCommand cmd)
@@ -120,32 +106,43 @@ internal sealed class OverlayWindow : Window
         // The foreground app saw Alt go down; give it a harmless key so Alt-up doesn't open its menu bar.
         TapDummyKey();
 
-        _windows = WindowList.GetWindows(_hwnd);
-        int sel = _windows.Count > 1 ? (reverse ? _windows.Count - 1 : 1) : 0;
+        var screens = Screens.GetAll();
+        LoadWindowsAndTabs(screens);
+
+        var home = ItemsFor(_homeTab);
+        int sel = home.Count > 1 ? (reverse ? home.Count - 1 : 1) : 0;
 
         // Quick tap (Alt already released): behave like classic Alt+Tab and jump to the previous window.
         if (!_hook.Active)
         {
-            if (sel < _windows.Count) Equip(_windows[sel]);
+            if (sel < home.Count) Equip(home[sel]);
             return;
         }
 
-        _monitor = MonitorRectFromCursor(out _savedCursor);
-        var shot = Capture(_monitor);
-        _sharp.Source = shot;
-        _blur.Source = shot != null ? Blurred(shot) : null;
-        _blur.Opacity = 0;
-        _dim.Opacity = 0;
+        RECT wheelScreen = MonitorRectFromCursor(out _savedCursor);
 
-        _tab = 0;
-        _wheel.Tab = 0;
-        _wheel.EmptyText = "No open windows";
-        _wheel.Reset(_windows, sel);
+        // Grab every screen before any of our windows appear on top of them.
+        var shots = new List<(RECT Bounds, BitmapSource? Shot)>();
+        foreach (var s in screens)
+            if (!SameRect(s.Bounds, wheelScreen))
+                shots.Add((s.Bounds, Capture(s.Bounds)));
+        SetScreenshot(Capture(wheelScreen));
+
+        _tab = _homeTab;
+        ApplyTab();
+        _wheel.ShowScreenBadges = screens.Count > 1;
+        _wheel.Reset(home, sel);
 
         _open = true;
-        PlaceOnMonitor();
-        Show();
-        PlaceOnMonitor(); // again, in case the move changed DPI and WPF resized us
+        while (_others.Count < shots.Count) NewOtherBackdrop();
+        _othersShown = shots.Count;
+        for (int i = 0; i < shots.Count; i++)
+        {
+            _others[i].SetScreenshot(shots[i].Shot);
+            _others[i].ShowOn(shots[i].Bounds);
+        }
+        ShowOn(wheelScreen); // last, so the wheel is on top
+
         _dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
         SetCursorPos(CenterX, CenterY);
 
@@ -173,17 +170,29 @@ internal sealed class OverlayWindow : Window
         _open = false;
         _hook.Active = false;
         CompositionTarget.Rendering -= OnFrame;
-        Hide();
+        HideAndClear();
+        for (int i = 0; i < _othersShown; i++) _others[i].HideAndClear();
+        _othersShown = 0;
         SetCursorPos(_savedCursor.X, _savedCursor.Y);
-        _sharp.Source = null;
-        _blur.Source = null;
     }
 
-    private static void Equip(WheelItem item)
+    private void Equip(WheelItem item)
     {
         Sounds.Equip();
         if (item.Hwnd != IntPtr.Zero && IsWindow(item.Hwnd))
         {
+            int from = _desktops.FindIndex(d => d.Id == _currentDesktop);
+            int to = _desktops.FindIndex(d => d.Id == item.DesktopId);
+            if (from >= 0 && to >= 0 && from != to)
+            {
+                // Slide over to the window's desktop the normal way, then focus it once we've arrived.
+                int steps = VirtualDesktops.SwitchTo(from, to);
+                var hwnd = item.Hwnd;
+                var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180 + 120 * steps) };
+                timer.Tick += (_, _) => { timer.Stop(); ActivateWindow(hwnd); };
+                timer.Start();
+                return;
+            }
             ActivateWindow(item.Hwnd);
         }
         else if (!string.IsNullOrEmpty(item.ExePath))
@@ -193,23 +202,58 @@ internal sealed class OverlayWindow : Window
         }
     }
 
-    // ---------- tabs & pinning ----------
+    // ---------- windows, desktops & tabs ----------
+
+    private void LoadWindowsAndTabs(List<ScreenInfo> screens)
+    {
+        _desktops = VirtualDesktops.GetDesktops();
+        _currentDesktop = _desktops.Count > 1 ? VirtualDesktops.CurrentDesktopId() : Guid.Empty;
+        if (!_desktops.Any(d => d.Id == _currentDesktop))
+            _desktops.Clear(); // couldn't work out where we are: fall back to just this desktop
+
+        var others = new HashSet<Guid>(_desktops.Where(d => d.Id != _currentDesktop).Select(d => d.Id));
+        _all = WindowList.GetWindows(Hwnd, _currentDesktop, others, screens);
+
+        _tabs = new List<TabDef>();
+        if (_desktops.Count > 1)
+        {
+            foreach (var d in _desktops)
+                _tabs.Add(new TabDef { Name = d.Name, Desktop = d.Id });
+            _homeTab = _desktops.FindIndex(d => d.Id == _currentDesktop);
+        }
+        else
+        {
+            _tabs.Add(new TabDef { Name = "Apps" });
+            _homeTab = 0;
+        }
+        _tabs.Add(new TabDef { Name = "Pinned", Pinned = true });
+        _wheel.TabNames = _tabs.Select(t => t.Name).ToList();
+    }
+
+    private List<WheelItem> ItemsFor(int tab)
+    {
+        var t = _tabs[tab];
+        if (t.Pinned) return BuildPinned();
+        if (t.Desktop is not { } id) return _all;
+        return _all.Where(w => w.DesktopId == id).ToList();
+    }
+
+    private void ApplyTab()
+    {
+        var t = _tabs[_tab];
+        _wheel.Tab = _tab;
+        _wheel.EmptyText = t.Pinned ? PinnedHint : t.Desktop != null ? "No windows on this desktop" : "No open windows";
+    }
 
     private void SwitchTab(int dir)
     {
         if (!_open) return;
-        _tab = ((_tab + dir) % 2 + 2) % 2;
-        _wheel.Tab = _tab;
-        if (_tab == 0)
-        {
-            _wheel.EmptyText = "No open windows";
-            _wheel.SetItems(_windows, _windows.Count > 1 ? 1 : 0);
-        }
-        else
-        {
-            _wheel.EmptyText = "No pinned apps yet.\nPress P on an app in APPS to pin it.";
-            _wheel.SetItems(BuildPinned(), 0);
-        }
+        _tab = ((_tab + dir) % _tabs.Count + _tabs.Count) % _tabs.Count;
+        var items = ItemsFor(_tab);
+        // On your own desktop, start on the previous window (the first one is where you are now).
+        int sel = _tab == _homeTab && items.Count > 1 ? 1 : 0;
+        ApplyTab();
+        _wheel.SetItems(items, sel);
         Sounds.Tick();
     }
 
@@ -218,7 +262,11 @@ internal sealed class OverlayWindow : Window
         var list = new List<WheelItem>();
         foreach (var p in _settings.Pinned)
         {
-            var win = _windows.FirstOrDefault(w => string.Equals(w.ExePath, p.Path, StringComparison.OrdinalIgnoreCase));
+            // Prefer a window on the desktop you're on.
+            var win = _all
+                .Where(w => string.Equals(w.ExePath, p.Path, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(w => w.DesktopId == _currentDesktop ? 0 : 1)
+                .FirstOrDefault();
             list.Add(new WheelItem
             {
                 Hwnd = win?.Hwnd ?? IntPtr.Zero,
@@ -226,6 +274,8 @@ internal sealed class OverlayWindow : Window
                 Name = p.Name,
                 Subtitle = win?.Subtitle ?? "Not running · release to launch",
                 Icon = WindowList.GetIcon(p.Path),
+                DesktopId = win?.DesktopId ?? _currentDesktop,
+                Screen = win?.Screen ?? 0,
             });
         }
         return list;
@@ -255,14 +305,14 @@ internal sealed class OverlayWindow : Window
         _settings.Save();
         Sounds.Tick();
 
-        if (_tab == 1)
+        if (_tabs[_tab].Pinned)
             _wheel.SetItems(BuildPinned(), Math.Max(0, _wheel.Selected - 1));
     }
 
     // ---------- per-frame ----------
 
-    private int CenterX => _monitor.Left + _monitor.Width / 2;
-    private int CenterY => _monitor.Top + _monitor.Height / 2;
+    private int CenterX => Bounds.Left + Bounds.Width / 2;
+    private int CenterY => Bounds.Top + Bounds.Height / 2;
 
     private void OnFrame(object? sender, EventArgs e)
     {
@@ -286,52 +336,11 @@ internal sealed class OverlayWindow : Window
 
         _wheel.Update(dt, dx, dy, DeadZone);
         double ease = _wheel.OpenEase;
-        _blur.Opacity = ease;
-        _dim.Opacity = ease;
+        SetProgress(ease);
+        for (int i = 0; i < _othersShown; i++) _others[i].SetProgress(ease);
         _wheel.InvalidateVisual();
     }
 
-    private void PlaceOnMonitor()
-    {
-        if (_hwnd == IntPtr.Zero) return;
-        SetWindowPos(_hwnd, HWND_TOPMOST, _monitor.Left, _monitor.Top, _monitor.Width, _monitor.Height, SWP_NOACTIVATE);
-    }
-
-    // ---------- screen capture ----------
-
-    private static BitmapSource? Capture(RECT r)
-    {
-        try
-        {
-            using var bmp = new System.Drawing.Bitmap(r.Width, r.Height, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
-            using (var g = System.Drawing.Graphics.FromImage(bmp))
-                g.CopyFromScreen(r.Left, r.Top, 0, 0, new System.Drawing.Size(r.Width, r.Height), System.Drawing.CopyPixelOperation.SourceCopy);
-
-            var data = bmp.LockBits(new System.Drawing.Rectangle(0, 0, r.Width, r.Height),
-                System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
-            try
-            {
-                var src = BitmapSource.Create(r.Width, r.Height, 96, 96, PixelFormats.Bgr32, null,
-                    data.Scan0, data.Stride * r.Height, data.Stride);
-                src.Freeze();
-                return src;
-            }
-            finally { bmp.UnlockBits(data); }
-        }
-        catch
-        {
-            return null; // e.g. secure desktop; we just show a dark background
-        }
-    }
-
-    /// <summary>A tiny grayscale copy. Stretched back up and blurred on the GPU it looks like frosted glass, almost for free.</summary>
-    private static BitmapSource Blurred(BitmapSource src)
-    {
-        double s = Math.Min(1.0, 360.0 / src.PixelWidth);
-        var small = new TransformedBitmap(src, new ScaleTransform(s, s));
-        var gray = new FormatConvertedBitmap(small, PixelFormats.Gray8, null, 0);
-        var wb = new WriteableBitmap(gray);
-        wb.Freeze();
-        return wb;
-    }
+    private static bool SameRect(RECT a, RECT b) =>
+        a.Left == b.Left && a.Top == b.Top && a.Right == b.Right && a.Bottom == b.Bottom;
 }
