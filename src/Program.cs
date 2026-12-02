@@ -33,7 +33,7 @@ internal static class Program
 
         _hook = new KeyboardHook();
         var overlay = new OverlayWindow(_hook, settings);
-        overlay.Prewarm();
+        overlay.PrewarmAll();
 
         try { _hook.Start(); }
         catch (Exception ex)
