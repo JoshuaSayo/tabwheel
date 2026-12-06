@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 40" width="1280" height="40" aria-hidden="true">
+<style>@keyframes s{0%,20%{transform:rotate(0)}25%,45%{transform:rotate(135deg)}50%,70%{transform:rotate(90deg)}75%,95%{transform:rotate(270deg)}100%{transform:rotate(360deg)}}.w{transform-origin:640px 20px;animation:s 6s cubic-bezier(.2,.8,.2,1) infinite}@media (prefers-reduced-motion:reduce){.w{animation:none}}</style>
+<defs><linearGradient id="l" x1="0" x2="1"><stop offset="0" stop-color="#4FA3FF" stop-opacity="0"/><stop offset=".5" stop-color="#4FA3FF" stop-opacity=".55"/><stop offset="1" stop-color="#4FA3FF" stop-opacity="0"/></linearGradient></defs>
+<rect x="80" y="19.5" width="530" height="1" fill="url(#l)"/><rect x="670" y="19.5" width="530" height="1" fill="url(#l)"/>
+<circle cx="640" cy="20" r="15" fill="#15161A" stroke="#4FA3FF" stroke-opacity=".5"/>
+<g class="w"><path d="M640 20 L640 5 A15 15 0 0 1 650.6 9.4 Z" fill="#4FA3FF" fill-opacity=".85"/></g>
+<circle cx="640" cy="20" r="6" fill="#0E0F12" stroke="#fff" stroke-opacity=".25"/>
+</svg>

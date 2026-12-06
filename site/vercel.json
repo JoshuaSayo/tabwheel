@@ -1,0 +1,24 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "cleanUrls": true,
+  "trailingSlash": false,
+  "headers": [
+    {
+      "source": "/assets/(.*)",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=604800, stale-while-revalidate=86400" }]
+    },
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
+        { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=()" }
+      ]
+    }
+  ],
+  "redirects": [
+    { "source": "/download", "destination": "https://github.com/JoshuaSayo/tabwheel/releases/latest/download/TabWheel.exe", "permanent": false },
+    { "source": "/github", "destination": "https://github.com/JoshuaSayo/tabwheel", "permanent": false },
+    { "source": "/kofi", "destination": "https://ko-fi.com/deuswa", "permanent": false }
+  ]
+}
