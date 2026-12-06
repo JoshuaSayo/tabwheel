@@ -60,6 +60,16 @@ shareBtn?.addEventListener('click', async () => {
 });
 
 // ---------- real footage: play while visible ----------
+// Hide the section if its media isn't deployed (say, a preview built before the clip was added).
+const footage = document.getElementById('footage');
+if (footage) {
+  fetch('/assets/media/footage-poster.jpg', { method: 'HEAD' })
+    .then(r => { if (!r.ok) throw new Error(String(r.status)); })
+    .catch(() => {
+      footage.hidden = true;
+      document.querySelectorAll('a[href="#footage"]').forEach(a => (a.closest('li') || a).setAttribute('hidden', ''));
+    });
+}
 const video = document.querySelector('[data-footage]');
 const vbtn = document.querySelector('[data-footage-toggle]');
 if (video) {
