@@ -48,6 +48,17 @@ document.querySelectorAll('[data-download]').forEach((a) => a.addEventListener('
 function hideToast() { toast.classList.remove('show'); setTimeout(() => { toast.hidden = true; }, 250); }
 document.querySelector('[data-dl-toast-x]')?.addEventListener('click', hideToast);
 
+// ---------- phones: hand the link over to a PC ----------
+const shareBtn = document.querySelector('[data-share]');
+shareBtn?.addEventListener('click', async () => {
+  const data = { title: 'TabWheel', text: 'TabWheel: Alt+Tab, but it\'s a weapon wheel. Free for Windows.', url: location.origin + '/' };
+  try {
+    if (navigator.share) { await navigator.share(data); return; }
+    await navigator.clipboard.writeText(data.url);
+    shareBtn.textContent = 'Link copied';
+  } catch { /* share sheet dismissed */ }
+});
+
 // ---------- real footage: play while visible ----------
 const video = document.querySelector('[data-footage]');
 const vbtn = document.querySelector('[data-footage-toggle]');

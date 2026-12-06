@@ -128,7 +128,7 @@ export function initDemo(root, { sounds, live, reducedMotion = false } = {}) {
     const s = Math.max(W / 1280, H / 800);
     viewport.style.transform = `translate(-50%, -50%) scale(${s})`;
     // The real wheel is 250 DIPs on a ~1080px screen. Slightly larger here so text stays legible.
-    const R = Math.min(W, H) * (W < 600 ? 0.38 : 0.29);
+    const R = Math.min(W, H) * (W < 600 ? 0.43 : 0.29);
     k = R / 250;
     if (!running) draw();
   }
@@ -331,7 +331,7 @@ export function initDemo(root, { sounds, live, reducedMotion = false } = {}) {
     sounds.unlock();
     attract.stop();
     clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => { if (!state.open && visible) attract.start(); }, 12000);
+    idleTimer = setTimeout(() => { if (!state.open && visible && document.activeElement !== root) attract.start(); }, 12000);
   }
 
   // ---------- pointer input ----------
@@ -397,6 +397,8 @@ export function initDemo(root, { sounds, live, reducedMotion = false } = {}) {
     if (e.key === ' ' || e.code === 'Space') { e.preventDefault(); hudKey('alt', false); commit(); }
   });
   root.addEventListener('blur', () => { if (state.open && !ptr) cancel(); });
+  // Keyboard users get a still demo to drive themselves (and moving content stops on request: WCAG 2.2.2).
+  root.addEventListener('focus', () => { if (attract.on) { attract.stop(); clearTimeout(idleTimer); idleTimer = setTimeout(() => { if (!state.open && visible && document.activeElement !== root) attract.start(); }, 12000); } });
 
   // ---------- only animate while on screen ----------
   new IntersectionObserver(([entry]) => {
