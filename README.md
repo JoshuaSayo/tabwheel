@@ -21,7 +21,7 @@
 <h3 align="center">Hold <kbd>Alt</kbd> &nbsp;·&nbsp; tap <kbd>Tab</kbd> &nbsp;·&nbsp; flick &nbsp;·&nbsp; let go</h3>
 
 <p align="center">
-  <img src=".github/assets/demo.gif" alt="Screen recording of TabWheel on Windows 11: the screen goes gray and blurs, a radial wheel of open apps appears, and the highlight slides from app to app." width="820">
+  <img src=".github/assets/demo.gif" alt="Screen recording of TabWheel on Windows 11: the screen goes gray and blurs, a radial wheel of open apps appears, the highlight slides from app to app, and letting go switches to the chosen window." width="800">
   <br>
   <sub>Real screen capture on Windows 11. Want to feel it first? <a href="https://tabwheel.vercel.app/#demo">Try the interactive version in your browser.</a></sub>
 </p>
@@ -127,7 +127,9 @@ To get a standalone `TabWheel.exe` that runs on any PC without .NET installed, d
 release `v<Version>` with the exe attached.
 
 **Website:** the landing page at [tabwheel.vercel.app](https://tabwheel.vercel.app) lives in [`site/`](site/). It's plain
-HTML, CSS and JavaScript with no build step, and Vercel deploys it from `main`.
+HTML, CSS and JavaScript with no build step. The Website workflow uploads it to Vercel with the Vercel CLI
+(production from `main`, previews from other branches), because Vercel's Git integration can't clone a
+SHA-256 repository. It needs a `VERCEL_TOKEN` repository secret.
 
 ## How it works
 
