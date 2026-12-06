@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<defs><radialGradient id="w" cx="32" cy="32" r="31" gradientUnits="userSpaceOnUse"><stop offset="0.39" stop-color="#4FA3FF" stop-opacity=".15"/><stop offset=".78" stop-color="#4FA3FF" stop-opacity=".55"/><stop offset="1" stop-color="#4FA3FF" stop-opacity=".95"/></radialGradient></defs>
+<circle cx="32" cy="32" r="28" fill="#15161A" stroke="#ffffff" stroke-opacity=".28"/>
+<path d="M37.18 20.08L44.36 3.57A31 31 0 0 1 60.43 19.64L43.92 26.82A13 13 0 0 0 37.18 20.08Z" fill="url(#w)"/>
+<path d="M45.10 3.90A31 31 0 0 1 60.10 18.90" fill="none" stroke="#4FA3FF" stroke-width="2.6" stroke-linecap="round"/>
+<g stroke="#fff" stroke-opacity=".14"><path d="M27.41 20.91L21.28 6.13"/><path d="M36.59 20.91L42.72 6.13"/><path d="M43.09 27.41L57.87 21.28"/><path d="M43.09 36.59L57.87 42.72"/><path d="M36.59 43.09L42.72 57.87"/><path d="M27.41 43.09L21.28 57.87"/><path d="M20.91 36.59L6.13 42.72"/><path d="M20.91 27.41L6.13 21.28"/></g>
+<g fill="#fff" fill-opacity=".45"><circle cx="32.00" cy="12.00" r="2.2"/><circle cx="52.00" cy="32.00" r="2.2"/><circle cx="46.14" cy="46.14" r="2.2"/><circle cx="32.00" cy="52.00" r="2.2"/><circle cx="17.86" cy="46.14" r="2.2"/><circle cx="12.00" cy="32.00" r="2.2"/><circle cx="17.86" cy="17.86" r="2.2"/></g>
+<circle cx="46.85" cy="17.15" r="3.2" fill="#fff"/>
+<circle cx="32" cy="32" r="12" fill="#0E0F12" stroke="#fff" stroke-opacity=".2"/>
+</svg>
