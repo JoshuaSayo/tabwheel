@@ -127,9 +127,8 @@ To get a standalone `TabWheel.exe` that runs on any PC without .NET installed, d
 release `v<Version>` with the exe attached.
 
 **Website:** the landing page at [tabwheel.vercel.app](https://tabwheel.vercel.app) lives in [`site/`](site/). It's plain
-HTML, CSS and JavaScript with no build step. The Website workflow uploads it to Vercel with the Vercel CLI
-(production from `main`, previews from other branches), because Vercel's Git integration can't clone a
-SHA-256 repository. It needs a `VERCEL_TOKEN` repository secret.
+HTML, CSS and JavaScript with no build step. Vercel deploys it from `main` (root directory `site`) and
+builds a preview for every pull request.
 
 ## How it works
 
