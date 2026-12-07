@@ -63,7 +63,7 @@ fn par_rows<F>(px: &mut [u32], w: usize, f: F)
 where
     F: Fn(usize, &mut [u32]) + Sync,
 {
-    let h = if w == 0 { 0 } else { px.len() / w };
+    let h = px.len().checked_div(w).unwrap_or(0);
     let n = threads().min(h.max(1));
     if n <= 1 || h < 64 {
         f(0, px);

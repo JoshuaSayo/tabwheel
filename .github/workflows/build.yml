@@ -9,37 +9,80 @@ on:
 permissions:
   contents: write
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
-  build:
+  windows:
+    name: Windows exe
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '10.0.x'
-
-      - name: Publish single-file exe
-        run: dotnet publish src/TabWheel.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o dist
-
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Test
+        run: cargo test --locked --release
+      - name: Build
+        run: cargo build --locked --release
+      - name: Collect
+        shell: bash
+        run: mkdir -p dist && cp target/release/tabwheel.exe dist/TabWheel.exe
       - uses: actions/upload-artifact@v4
         with:
           name: TabWheel-win-x64
           path: dist/TabWheel.exe
 
-      # On main, publish a GitHub Release named after <Version> in src/TabWheel.csproj,
-      # unless that version was already released. Bump <Version> to ship a new release.
+  linux:
+    name: Linux binary
+    # Built on the oldest supported runner so the binary runs on older glibc (Ubuntu 22.04, Debian 12 and newer).
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build dependencies
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      - name: Test
+        run: cargo test --locked --release
+      - name: Clippy
+        run: cargo clippy --locked --release -- -D warnings
+      - name: Build
+        run: cargo build --locked --release
+      - name: Package
+        run: |
+          dir=TabWheel-linux-x86_64
+          mkdir -p "$dir" dist
+          cp target/release/tabwheel "$dir/"
+          cp packaging/linux/install.sh packaging/linux/tabwheel.desktop assets/tabwheel.png "$dir/"
+          chmod +x "$dir/tabwheel" "$dir/install.sh"
+          tar -czf "dist/$dir.tar.gz" "$dir"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TabWheel-linux-x86_64
+          path: dist/TabWheel-linux-x86_64.tar.gz
+
+  # On main, publish a GitHub Release named after `version` in Cargo.toml, unless that version was
+  # already released. Bump the version to ship a new release.
+  release:
+    name: Publish release
+    needs: [windows, linux]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
       - name: Publish GitHub Release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' src/TabWheel.csproj)
+          version=$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -n1)
           tag="v${version}"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release $tag already exists. Bump <Version> in src/TabWheel.csproj to publish a new one."
+            echo "Release $tag already exists. Bump version in Cargo.toml to publish a new one."
           else
-            gh release create "$tag" dist/TabWheel.exe --repo "$GITHUB_REPOSITORY" \
+            gh release create "$tag" dist/TabWheel.exe dist/TabWheel-linux-x86_64.tar.gz --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" --title "TabWheel $tag" --generate-notes
           fi
