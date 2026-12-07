@@ -193,9 +193,9 @@ impl Wheel {
 
         let sel = if self.selected < 0 { -1 } else { self.selected - (self.page() * self.page_size()) as i32 };
         let k = 1.0 - (-dt * 22.0).exp();
-        for i in 0..n.min(MAX_SLOTS) {
+        for (i, h) in self.hover.iter_mut().enumerate().take(n.min(MAX_SLOTS)) {
             let target = if i as i32 == sel { 1.0 } else { 0.0 };
-            self.hover[i] += (target - self.hover[i]) * k;
+            *h += (target - *h) * k;
         }
 
         if sel >= 0 {
