@@ -185,7 +185,7 @@ pub fn run() {
             app.set_tray_enabled(false);
             notify("TabWheel is running, but can't use Alt+Tab yet", &msg);
         }
-        Ok(()) if updated => notify(&format!("TabWheel is updated to {}", update::CURRENT), "Right-click the tray icon for settings."),
+        Ok(()) if updated => notify(&format!("TabWheel is updated to {}", update::CURRENT), "Click the tray icon for settings."),
         Ok(()) if !welcome => notify("TabWheel is running", "Hold Alt and press Tab to open the wheel."),
         Ok(()) => {}
     }
