@@ -10,6 +10,8 @@ mod session;
 mod settings;
 mod sounds;
 mod text;
+mod ui;
+mod update;
 mod wheel;
 
 #[cfg(target_os = "linux")]

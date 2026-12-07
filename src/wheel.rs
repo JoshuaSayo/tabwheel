@@ -4,6 +4,7 @@
 //! every frame. Coordinates are in DIPs (logical pixels) relative to the wheel centre; `render`
 //! scales them to the monitor's DPI.
 
+use crate::settings::Animation;
 use crate::text::{Fonts, Rgba, Weight};
 use std::rc::Rc;
 use tiny_skia::{
@@ -34,6 +35,22 @@ pub struct WheelItem {
 
 const MAX_SLOTS: usize = 16;
 
+/// How the wheel moves (from the settings).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Motion {
+    pub animation: Animation,
+    /// 1 = normal; 2 = twice as fast.
+    pub speed: f32,
+    /// Slide the highlight between slices (false: jump).
+    pub slide: bool,
+}
+
+impl Default for Motion {
+    fn default() -> Self {
+        Motion { animation: Animation::Pop, speed: 1.0, slide: true }
+    }
+}
+
 const BASE: Rgba = Rgba::new(0x15, 0x16, 0x1A, 0xEC as f32 / 255.0);
 const INNER: Rgba = Rgba::new(0x0E, 0x0F, 0x12, 0xF4 as f32 / 255.0);
 const RIM: Rgba = Rgba::new(255, 255, 255, 0x38 as f32 / 255.0);
@@ -55,7 +72,8 @@ pub struct Wheel {
     pub show_screen_badges: bool,
     pub empty_text: String,
     pub radius: f32,
-    accent: (u8, u8, u8),
+    pub accent: (u8, u8, u8),
+    pub motion: Motion,
 
     /// Raw open progress, 0..1.
     pub open_progress: f32,
@@ -80,6 +98,7 @@ impl Wheel {
             empty_text: String::new(),
             radius,
             accent,
+            motion: Motion::default(),
             open_progress: 0.0,
             hover: [0.0; MAX_SLOTS],
             hl_angle: 0.0,
@@ -170,7 +189,12 @@ impl Wheel {
 
     /// Advance animations. (dx, dy) is the cursor offset from the wheel centre, in DIPs.
     pub fn update(&mut self, dt: f32, dx: f32, dy: f32, deadzone: f32) {
-        self.open_progress = (self.open_progress + dt / 0.16).min(1.0);
+        let speed = self.motion.speed.clamp(0.25, 4.0);
+        self.open_progress = if self.motion.animation == Animation::None {
+            1.0
+        } else {
+            (self.open_progress + dt * speed / 0.16).min(1.0)
+        };
         let n = self.slots();
         let span = 360.0 / n as f32;
 
@@ -192,7 +216,7 @@ impl Wheel {
         }
 
         let sel = if self.selected < 0 { -1 } else { self.selected - (self.page() * self.page_size()) as i32 };
-        let k = 1.0 - (-dt * 22.0).exp();
+        let k = 1.0 - (-dt * 22.0 * speed).exp();
         for (i, h) in self.hover.iter_mut().enumerate().take(n.min(MAX_SLOTS)) {
             let target = if i as i32 == sel { 1.0 } else { 0.0 };
             *h += (target - *h) * k;
@@ -200,12 +224,12 @@ impl Wheel {
 
         if sel >= 0 {
             let target = sel as f32 * span;
-            if self.hl_snap {
+            if self.hl_snap || !self.motion.slide {
                 self.hl_angle = target;
                 self.hl_snap = false;
             } else {
                 let d = ((target - self.hl_angle + 540.0) % 360.0) - 180.0; // shortest way round
-                self.hl_angle += d * (1.0 - (-dt * 30.0).exp());
+                self.hl_angle += d * (1.0 - (-dt * 30.0 * speed).exp());
                 self.hl_angle = (self.hl_angle % 360.0 + 360.0) % 360.0;
             }
         }
@@ -230,7 +254,14 @@ impl Wheel {
     pub fn render(&self, pm: &mut Pixmap, fonts: &mut Fonts, dpi: f32) {
         pm.fill(tiny_skia::Color::TRANSPARENT);
         let e = self.open_ease();
-        let scale = 0.86 + 0.14 * ease_out_back(self.open_progress);
+        let p = self.open_progress;
+        // Scale and slice rotation for the opening animation.
+        let (scale, rot) = match self.motion.animation {
+            Animation::Pop => (0.86 + 0.14 * ease_out_back(p), 0.0),
+            Animation::Fade | Animation::None => (1.0, 0.0),
+            Animation::Zoom => (0.35 + 0.65 * ease_out_cubic(p), 0.0),
+            Animation::Spin => (0.92 + 0.08 * e, -110.0 * (1.0 - e)),
+        };
         let k = dpi * scale;
         let (cx, cy) = ((pm.width() / 2) as f32, (pm.height() / 2) as f32);
         let ts = Transform::from_row(k, 0.0, 0.0, k, cx, cy);
@@ -268,8 +299,8 @@ impl Wheel {
         if sel >= 0 {
             let pop = 14.0 * e;
             let r1 = big_r + pop;
-            let a0 = self.hl_angle - span / 2.0 + 0.5;
-            let a1 = self.hl_angle + span / 2.0 - 0.5;
+            let a0 = self.hl_angle + rot - span / 2.0 + 0.5;
+            let a1 = self.hl_angle + rot + span / 2.0 - 0.5;
             if let Some(shader) = RadialGradient::new(
                 Point::from_xy(0.0, 0.0),
                 0.0,
@@ -311,7 +342,7 @@ impl Wheel {
         {
             let mut pb = PathBuilder::new();
             for i in 0..n {
-                let a = i as f32 * span - span / 2.0;
+                let a = i as f32 * span - span / 2.0 + rot;
                 let (x0, y0) = polar(r, a);
                 let (x1, y1) = polar(big_r, a);
                 pb.move_to(x0, y0);
@@ -329,7 +360,7 @@ impl Wheel {
         // Icons + "n/total" labels.
         for i in 0..n {
             let idx = page * ps + i;
-            let a = i as f32 * span;
+            let a = i as f32 * span + rot;
             if i >= ps || idx >= self.items.len() {
                 let (x, y) = polar((r + big_r) / 2.0, a);
                 fill_circle(pm, x, y, 2.5, solid(GHOST.fade(e)), ts);

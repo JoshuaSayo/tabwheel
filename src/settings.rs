@@ -13,25 +13,126 @@ pub struct PinnedApp {
     pub name: String,
 }
 
+/// What happens to the screen behind the wheel.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Background {
+    /// Blurred and grayscale (the classic look).
+    #[default]
+    Gray,
+    /// Blurred, keeping the colours.
+    Color,
+    /// Darkened, not blurred.
+    Dim,
+    /// Left as it is.
+    Clear,
+}
+
+/// How the wheel appears.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Animation {
+    /// Grows in with a little overshoot.
+    #[default]
+    Pop,
+    /// Fades in at full size.
+    Fade,
+    /// Zooms in from small.
+    Zoom,
+    /// The slices swirl into place.
+    Spin,
+    /// Appears instantly.
+    None,
+}
+
+/// How the highlight moves between slices.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Highlight {
+    #[default]
+    Slide,
+    Snap,
+}
+
+/// Bump to show the welcome screen again to everyone (e.g. after adding important settings).
+pub const SETUP_VERSION: u32 = 1;
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct Settings {
     pub sounds: bool,
+    /// Click sound volume, 0-100.
+    #[serde(deserialize_with = "lenient")]
+    pub volume: u32,
     /// Accent colour of the highlighted slice, as #RRGGBB.
     pub accent: String,
     /// Wheel outer radius in DIPs (logical pixels).
     pub radius: f64,
+    /// "Replace Alt+Tab": off gives the system switcher back.
+    #[serde(deserialize_with = "lenient")]
+    pub enabled: bool,
+    #[serde(deserialize_with = "lenient")]
+    pub background: Background,
+    #[serde(deserialize_with = "lenient")]
+    pub animation: Animation,
+    /// Multiplier for every animation, 0.5 (slow) to 2 (fast).
+    #[serde(deserialize_with = "lenient")]
+    pub animation_speed: f64,
+    #[serde(deserialize_with = "lenient")]
+    pub highlight: Highlight,
+    /// Mouse sensitivity for picking a slice, 0.5 to 2.
+    #[serde(deserialize_with = "lenient")]
+    pub sensitivity: f64,
+    /// Look for a new version on GitHub once a day.
+    #[serde(deserialize_with = "lenient")]
+    pub check_for_updates: bool,
+    /// Install new versions without asking first.
+    #[serde(deserialize_with = "lenient")]
+    pub install_updates_automatically: bool,
+    /// A version the user chose to skip ("1.2.3"), or empty.
+    #[serde(deserialize_with = "lenient")]
+    pub skipped_version: String,
+    /// The welcome screen version last seen (see [`SETUP_VERSION`]).
+    #[serde(deserialize_with = "lenient")]
+    pub setup_done: u32,
     pub pinned: Vec<PinnedApp>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { sounds: true, accent: "#4FA3FF".into(), radius: 250.0, pinned: Vec::new() }
+        Settings {
+            sounds: true,
+            volume: 100,
+            accent: "#4FA3FF".into(),
+            radius: 250.0,
+            enabled: true,
+            background: Background::Gray,
+            animation: Animation::Pop,
+            animation_speed: 1.0,
+            highlight: Highlight::Slide,
+            sensitivity: 1.0,
+            check_for_updates: true,
+            install_updates_automatically: false,
+            skipped_version: String::new(),
+            setup_done: 0,
+            pinned: Vec::new(),
+        }
     }
+}
+
+/// Use the default for a value of the wrong type instead of throwing the whole file away.
+fn lenient<'de, D, T>(d: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned + Default,
+{
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(T::deserialize(v).unwrap_or_default())
 }
 
 /// `%AppData%\TabWheel` on Windows, `$XDG_CONFIG_HOME/tabwheel` (usually `~/.config/tabwheel`) on Linux.
 pub fn folder() -> PathBuf {
+    // For testing a copy without touching your real settings.
+    if let Some(dir) = std::env::var_os("TABWHEEL_CONFIG_DIR").filter(|v| !v.is_empty()) {
+        return PathBuf::from(dir);
+    }
     #[cfg(windows)]
     {
         let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
@@ -70,7 +171,11 @@ impl Settings {
     pub fn save(&self) {
         let _ = std::fs::create_dir_all(folder());
         if let Ok(json) = serde_json::to_string_pretty(self) {
-            let _ = std::fs::write(file_path(), json);
+            // Write a temp file and rename it over, so a crash can't leave half a file.
+            let tmp = folder().join("settings.json.tmp");
+            if std::fs::write(&tmp, json).is_ok() && std::fs::rename(&tmp, file_path()).is_err() {
+                let _ = std::fs::remove_file(&tmp);
+            }
         }
     }
 
@@ -85,6 +190,26 @@ impl Settings {
         } else {
             250.0
         }
+    }
+
+    pub fn animation_speed(&self) -> f32 {
+        clamp_or(self.animation_speed, 0.25, 4.0, 1.0)
+    }
+
+    pub fn sensitivity(&self) -> f32 {
+        clamp_or(self.sensitivity, 0.25, 4.0, 1.0)
+    }
+
+    pub fn needs_setup(&self) -> bool {
+        self.setup_done < SETUP_VERSION
+    }
+}
+
+fn clamp_or(v: f64, lo: f64, hi: f64, fallback: f32) -> f32 {
+    if v.is_finite() && v > 0.0 {
+        v.clamp(lo, hi) as f32
+    } else {
+        fallback
     }
 }
 
@@ -154,8 +279,22 @@ mod tests {
     #[test]
     fn missing_fields_get_defaults() {
         let s: Settings = serde_json::from_str("{}").unwrap();
-        assert!(s.sounds);
+        assert!(s.sounds && s.enabled && s.check_for_updates && !s.install_updates_automatically);
         assert_eq!(s.accent_rgb(), (0x4F, 0xA3, 0xFF));
         assert_eq!(s.radius(), 250.0);
+        assert_eq!((s.animation, s.background, s.highlight), (Animation::Pop, Background::Gray, Highlight::Slide));
+        assert!(s.needs_setup());
+    }
+
+    #[test]
+    fn bad_values_fall_back_one_field_at_a_time() {
+        let s: Settings = serde_json::from_str(r##"{"Animation":"Wobble","Volume":"loud","AnimationSpeed":0,"Accent":"#FF0000","Background":"Dim"}"##).unwrap();
+        assert_eq!(s.animation, Animation::Pop);
+        assert_eq!(s.volume, 0); // wrong type: u32's default
+        assert_eq!(s.animation_speed(), 1.0);
+        assert_eq!(s.accent_rgb(), (255, 0, 0));
+        assert_eq!(s.background, Background::Dim);
+        let back = serde_json::to_string(&s).unwrap();
+        assert!(back.contains("\"Background\":\"Dim\"") && back.contains("\"Animation\":\"Pop\""));
     }
 }

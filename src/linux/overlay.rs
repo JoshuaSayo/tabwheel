@@ -133,12 +133,12 @@ impl Overlay {
         self.sharp = self.pixels().to_vec();
     }
 
-    pub fn prepare(&mut self, dpi: f32, with_wheel: bool) {
+    pub fn prepare(&mut self, dpi: f32, with_wheel: bool, style: crate::settings::Background) {
         if self.sharp.is_empty() {
             return;
         }
         let shot = gfx::Frame { w: self.bounds.w as usize, h: self.bounds.h as usize, px: std::mem::take(&mut self.sharp) };
-        self.frosted = gfx::frosted(&shot, dpi).px;
+        self.frosted = gfx::frosted(&shot, dpi, style).px;
         self.sharp = shot.px;
         if with_wheel {
             self.bg = self.sharp.clone();
@@ -271,7 +271,7 @@ impl Overlay {
     }
 }
 
-fn create_shm(x: &X, bytes: usize) -> Option<(u32, *mut u32)> {
+pub fn create_shm(x: &X, bytes: usize) -> Option<(u32, *mut u32)> {
     unsafe {
         let id = libc::shmget(libc::IPC_PRIVATE, bytes, libc::IPC_CREAT | 0o600);
         if id < 0 {

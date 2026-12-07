@@ -1,12 +1,18 @@
 //! What the wheel shows and what the keys do, independent of the platform:
 //! tabs (one per virtual desktop, plus PINNED), the starting selection, pinning.
 
-use crate::settings::{PinnedApp, Settings};
+use crate::settings::{Highlight, PinnedApp, Settings};
 use crate::sounds::{self, Sound};
-use crate::wheel::{DesktopId, Icon, Wheel, WheelItem};
+use crate::wheel::{DesktopId, Icon, Motion, Wheel, WheelItem};
 
-pub const FLICK_RADIUS: f32 = 140.0; // DIPs: the hidden cursor is kept inside this circle
-pub const DEAD_ZONE: f32 = 26.0; // DIPs: smaller movements don't change the selection
+const FLICK_RADIUS: f32 = 140.0; // DIPs: the hidden cursor is kept inside this circle
+const DEAD_ZONE: f32 = 26.0; // DIPs: smaller movements don't change the selection
+
+/// (flick radius, dead zone) in DIPs for a mouse sensitivity (1 = normal, 2 = twice as sensitive).
+pub fn flick(sensitivity: f32) -> (f32, f32) {
+    let s = sensitivity.clamp(0.25, 4.0);
+    (FLICK_RADIUS / s, DEAD_ZONE / s)
+}
 const PINNED_HINT: &str = "No pinned apps yet.\nPress P on an app to pin it.";
 
 /// What the Windows keyboard hook asks the UI thread to do. (Linux handles keys directly.)
@@ -65,6 +71,17 @@ pub struct Session {
     home_tab: usize,
 }
 
+/// Size, colour and motion from the settings.
+pub fn apply_look(wheel: &mut Wheel, settings: &Settings) {
+    wheel.radius = settings.radius();
+    wheel.accent = settings.accent_rgb();
+    wheel.motion = Motion {
+        animation: settings.animation,
+        speed: settings.animation_speed(),
+        slide: settings.highlight == Highlight::Slide,
+    };
+}
+
 pub fn same_exe(a: &str, b: &str) -> bool {
     if cfg!(windows) {
         a.eq_ignore_ascii_case(b)
@@ -76,7 +93,19 @@ pub fn same_exe(a: &str, b: &str) -> bool {
 impl Session {
     pub fn new(settings: Settings) -> Session {
         let wheel = Wheel::new(settings.radius(), settings.accent_rgb());
-        Session { wheel, settings, all: Vec::new(), desktops: Vec::new(), current: 0, tabs: Vec::new(), tab: 0, home_tab: 0 }
+        let mut s = Session { wheel, settings, all: Vec::new(), desktops: Vec::new(), current: 0, tabs: Vec::new(), tab: 0, home_tab: 0 };
+        s.apply_settings();
+        s
+    }
+
+    /// Push the look and motion settings into the wheel (after the settings window changes them).
+    pub fn apply_settings(&mut self) {
+        apply_look(&mut self.wheel, &self.settings);
+    }
+
+    /// (flick radius, dead zone) for the current mouse sensitivity.
+    pub fn flick(&self) -> (f32, f32) {
+        flick(self.settings.sensitivity())
     }
 
     /// Take a fresh snapshot of desktops and windows. `desktops` is in the order the system shows

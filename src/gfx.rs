@@ -4,6 +4,7 @@
 //! Frames are 32-bit `0x00RRGGBB` pixels (BGRX in memory), which is what both a Windows DIB section
 //! and an X11 24-bit ZPixmap use, so a frame can be shown without converting it.
 
+use crate::settings::Background;
 use tiny_skia::Pixmap;
 
 /// A screen-sized image of `0x00RRGGBB` pixels.
@@ -78,16 +79,42 @@ where
     });
 }
 
-/// The "frosted" version of a screenshot: tiny, grayscale, blurred, dimmed, then stretched back up.
-pub fn frosted(shot: &Frame, dpi_scale: f32) -> Frame {
+/// The backdrop the screen fades to, in the given style. For the blurred styles this is the classic
+/// trick: shrink to about 360 pixels wide, blur that, dim it, and stretch it back up.
+pub fn frosted(shot: &Frame, dpi_scale: f32, style: Background) -> Frame {
+    match style {
+        Background::Clear => Frame { w: shot.w, h: shot.h, px: shot.px.clone() },
+        Background::Dim => {
+            let mut out = Frame { w: shot.w, h: shot.h, px: shot.px.clone() };
+            let w = out.w.max(1);
+            par_rows(&mut out.px, w, |_, rows| {
+                for p in rows.iter_mut() {
+                    *p = mix(*p, DIM_COLOR, 150);
+                }
+            });
+            out
+        }
+        Background::Gray => blurred(shot, dpi_scale, false),
+        Background::Color => blurred(shot, dpi_scale, true),
+    }
+}
+
+/// #050608: the near-black the backdrop is dimmed towards.
+const DIM_COLOR: u32 = 0x05_06_08;
+
+fn blurred(shot: &Frame, dpi_scale: f32, color: bool) -> Frame {
     let (w, h) = (shot.w.max(1), shot.h.max(1));
+    if shot.px.len() < w * h {
+        return Frame::new(w, h);
+    }
     // Work on a small copy, about 360 pixels wide (like the WPF version did).
     let s = (360.0 / w as f32).min(1.0);
     let sw = ((w as f32 * s).round() as usize).max(1);
     let sh = ((h as f32 * s).round() as usize).max(1);
 
-    // Box-average down to sw x sh, converting to luma.
-    let mut small = vec![0f32; sw * sh];
+    // Box-average down to sw x sh: one channel (luma) for gray, three for colour.
+    let chans = if color { 3 } else { 1 };
+    let mut small = vec![vec![0f32; sw * sh]; chans];
     for sy in 0..sh {
         let y0 = sy * h / sh;
         let y1 = ((sy + 1) * h / sh).max(y0 + 1).min(h);
@@ -97,7 +124,7 @@ pub fn frosted(shot: &Frame, dpi_scale: f32) -> Frame {
             // Sample a sparse grid inside the box: plenty for something we're about to blur.
             let stepy = ((y1 - y0) / 4).max(1);
             let stepx = ((x1 - x0) / 4).max(1);
-            let (mut acc, mut cnt) = (0u32, 0u32);
+            let (mut acc, mut cnt) = ([0u32; 3], 0u32);
             let mut y = y0;
             while y < y1 {
                 let row = &shot.px[y * shot.w..];
@@ -105,36 +132,55 @@ pub fn frosted(shot: &Frame, dpi_scale: f32) -> Frame {
                 while x < x1 {
                     let p = row[x];
                     let (r, g, b) = ((p >> 16) & 255, (p >> 8) & 255, p & 255);
-                    acc += (r * 77 + g * 150 + b * 29) >> 8;
+                    if color {
+                        acc[0] += r;
+                        acc[1] += g;
+                        acc[2] += b;
+                    } else {
+                        acc[0] += (r * 77 + g * 150 + b * 29) >> 8;
+                    }
                     cnt += 1;
                     x += stepx;
                 }
                 y += stepy;
             }
-            small[sy * sw + sx] = acc as f32 / cnt.max(1) as f32;
+            for (c, ch) in small.iter_mut().enumerate() {
+                ch[sy * sw + sx] = acc[c] as f32 / cnt.max(1) as f32;
+            }
         }
     }
 
     // Blur: a 22-DIP Gaussian on the full-size screen is roughly this on the small copy.
     let sigma_small = 22.0 / 2.2 * dpi_scale * s;
     let radius = (sigma_small * 0.9).round().clamp(1.0, 20.0) as usize;
-    for _ in 0..3 {
-        box_blur(&mut small, sw, sh, radius);
+    for ch in small.iter_mut() {
+        for _ in 0..3 {
+            box_blur(ch, sw, sh, radius);
+        }
     }
 
-    // Dim: #050608 at 0x78 alpha over the gray, baked in.
+    // Dim: #050608 at 0x78 alpha, baked in.
     const DIM_A: f32 = 0x78 as f32 / 255.0;
-    let gray: Vec<u8> = small.iter().map(|v| (v * (1.0 - DIM_A) + 6.0 * DIM_A).round().clamp(0.0, 255.0) as u8).collect();
+    let dim = |v: f32, d: u32| (v * (1.0 - DIM_A) + d as f32 * DIM_A).round().clamp(0.0, 255.0) as u32;
+    let packed: Vec<u32> = (0..sw * sh)
+        .map(|i| {
+            if color {
+                (dim(small[0][i], 5) << 16) | (dim(small[1][i], 6) << 8) | dim(small[2][i], 8)
+            } else {
+                dim(small[0][i], 6) * 0x010101
+            }
+        })
+        .collect();
 
     // Stretch back up with bilinear filtering.
     let mut out = Frame::new(w, h);
     let fx = sw as f32 / w as f32;
     let fy = sh as f32 / h as f32;
-    let xs: Vec<(u32, u32, u32)> = (0..w)
+    let xs: Vec<(usize, usize, u32)> = (0..w)
         .map(|x| {
             let sx = ((x as f32 + 0.5) * fx - 0.5).clamp(0.0, (sw - 1) as f32);
-            let x0 = sx.floor() as u32;
-            let x1 = (x0 + 1).min(sw as u32 - 1);
+            let x0 = sx.floor() as usize;
+            let x1 = (x0 + 1).min(sw - 1);
             (x0, x1, ((sx - x0 as f32) * 256.0) as u32)
         })
         .collect();
@@ -145,14 +191,11 @@ pub fn frosted(shot: &Frame, dpi_scale: f32) -> Frame {
             let y0 = sy.floor() as usize;
             let y1 = (y0 + 1).min(sh - 1);
             let wy = ((sy - y0 as f32) * 256.0) as u32;
-            let r0 = &gray[y0 * sw..y0 * sw + sw];
-            let r1 = &gray[y1 * sw..y1 * sw + sw];
+            let r0 = &packed[y0 * sw..y0 * sw + sw];
+            let r1 = &packed[y1 * sw..y1 * sw + sw];
             for (x, o) in row.iter_mut().enumerate() {
                 let (x0, x1, wx) = xs[x];
-                let a = r0[x0 as usize] as u32 * (256 - wx) + r0[x1 as usize] as u32 * wx;
-                let b = r1[x0 as usize] as u32 * (256 - wx) + r1[x1 as usize] as u32 * wx;
-                let v = (a * (256 - wy) + b * wy) >> 16;
-                *o = v * 0x010101;
+                *o = mix(mix(r0[x0], r0[x1], wx), mix(r1[x0], r1[x1], wx), wy);
             }
         }
     });
@@ -287,10 +330,18 @@ mod tests {
         for (i, p) in f.px.iter_mut().enumerate() {
             *p = if (i / 20) % 2 == 0 { 0xFF0000 } else { 0x00FF00 };
         }
-        let fr = frosted(&f, 1.0);
+        let fr = frosted(&f, 1.0, Background::Gray);
         assert_eq!((fr.w, fr.h, fr.px.len()), (640, 360, 640 * 360));
         let p = fr.px[1000];
         assert_eq!((p >> 16) & 255, p & 255);
+
+        // Colour keeps a red/green tint, Dim darkens without blurring, Clear changes nothing.
+        let c = frosted(&f, 1.0, Background::Color).px[1000];
+        assert!((c >> 16) & 255 > 20 && (c >> 8) & 255 > 20 && c & 255 < 20);
+        let d = frosted(&f, 1.0, Background::Dim);
+        assert!((d.px[0] >> 8) & 255 < 8);
+        assert!((d.px[0] >> 16) & 255 < 140);
+        assert_eq!(frosted(&f, 1.0, Background::Clear).px, f.px);
     }
 
     #[test]

@@ -47,6 +47,8 @@ atoms!(
     _NET_WM_STATE,
     _NET_WM_STATE_SKIP_TASKBAR,
     _NET_SUPPORTING_WM_CHECK,
+    WM_PROTOCOLS,
+    WM_DELETE_WINDOW,
 );
 
 // Keysyms we care about.
@@ -63,6 +65,10 @@ pub const XK_ALT_L: u32 = 0xffe9;
 pub const XK_ALT_R: u32 = 0xffea;
 pub const XK_META_L: u32 = 0xffe7;
 pub const XK_META_R: u32 = 0xffe8;
+pub const XK_HOME: u32 = 0xff50;
+pub const XK_PAGE_UP: u32 = 0xff55;
+pub const XK_PAGE_DOWN: u32 = 0xff56;
+pub const XK_END: u32 = 0xff57;
 pub const XK_Q: u32 = 0x71;
 pub const XK_E: u32 = 0x65;
 pub const XK_P: u32 = 0x70;

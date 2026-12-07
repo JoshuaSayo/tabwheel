@@ -65,6 +65,22 @@ pub fn screen_of(hwnd: HWND, screens: &[Screen]) -> usize {
 }
 
 /// The monitor under the cursor: its bounds and DPI scale (1.0 = 96 DPI).
+/// Work area (screen minus taskbar) and DPI scale of the monitor under the cursor.
+pub fn work_area_at_cursor() -> (Rect, f32) {
+    let (x, y) = cursor_pos();
+    unsafe {
+        let mon = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
+        let mut mi: MONITORINFO = std::mem::zeroed();
+        mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        GetMonitorInfoW(mon, &mut mi);
+        let (mut dx, mut dy) = (96u32, 96u32);
+        if GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) != 0 {
+            dx = 96;
+        }
+        (rect(&mi.rcWork), dx as f32 / 96.0)
+    }
+}
+
 pub fn monitor_at_cursor() -> (Rect, f32) {
     let (x, y) = cursor_pos();
     unsafe {

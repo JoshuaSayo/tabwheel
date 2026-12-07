@@ -174,7 +174,7 @@ impl Fonts {
         }
     }
 
-    fn wrap(&self, w: Weight, px: f32, s: &str, max_w: f32, max_lines: usize) -> Vec<String> {
+    pub fn wrap(&self, w: Weight, px: f32, s: &str, max_w: f32, max_lines: usize) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
         let paragraphs: Vec<&str> = s.split('\n').collect();
         'outer: for (pi, para) in paragraphs.iter().enumerate() {
