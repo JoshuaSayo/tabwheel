@@ -412,6 +412,7 @@ h1 { font-size: clamp(42px, 7.6vw, 92px); letter-spacing: -.02em; line-height: .
 .dl-copy h2 { margin-bottom: 14px; }
 .dl-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 26px; font: 500 14px var(--mono); color: var(--muted); }
 .dl-meta span:empty { display: none; }
+.dl-verify code { font: 500 13px var(--mono); cursor: help; }
 .dl-alt { margin-top: 18px; font-size: 14px; color: var(--faint); }
 .dl-steps { list-style: none; counter-reset: d; margin: 0; padding: 0; display: grid; gap: 14px; }
 .dl-steps li { counter-increment: d; position: relative; padding: 16px 18px 16px 58px; border-radius: 14px; background: rgba(0,0,0,.25); border: 1px solid var(--line); color: var(--muted); }

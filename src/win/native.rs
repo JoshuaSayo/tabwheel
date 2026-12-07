@@ -217,6 +217,10 @@ pub fn exe_path() -> String {
 
 pub fn shell_open(path: &str) -> bool {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    if super::admin::is_elevated() {
+        // Don't hand administrator rights to whatever we open (a pinned app, the settings file).
+        return super::admin::open_unelevated(path);
+    }
     let (verb, file) = (wide("open"), wide(path));
     let r = unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL) };
     r as isize > 32
@@ -225,4 +229,27 @@ pub fn shell_open(path: &str) -> bool {
 pub fn message_box(text: &str) {
     let (t, c) = (wide(text), wide("TabWheel"));
     unsafe { MessageBoxW(std::ptr::null_mut(), t.as_ptr(), c.as_ptr(), MB_OK | MB_ICONERROR) };
+}
+
+/// Is a Direct3D app (a game, usually) in exclusive fullscreen? Then it owns the screen and
+/// nothing else, our overlay included, can draw over it.
+pub fn exclusive_fullscreen() -> bool {
+    use windows_sys::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN};
+    let mut state = 0;
+    unsafe { SHQueryUserNotificationState(&mut state) >= 0 && state == QUNS_RUNNING_D3D_FULL_SCREEN }
+}
+
+/// Minimize a game in exclusive fullscreen so it gives the screen back, and wait (up to 3 s) until
+/// it has. Games leave fullscreen when minimized, the same as when Windows' Alt+Tab switches away.
+pub fn leave_fullscreen(hwnd: HWND) {
+    unsafe { ShowWindowAsync(hwnd, SW_MINIMIZE) };
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_secs(3) {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        if !exclusive_fullscreen() && unsafe { IsIconic(hwnd) } != 0 {
+            break;
+        }
+    }
+    // Let a resolution change settle before the screen is captured.
+    std::thread::sleep(std::time::Duration::from_millis(250));
 }

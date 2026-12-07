@@ -31,6 +31,17 @@ fetch('https://api.github.com/repos/JoshuaSayo/tabwheel/releases/latest', { head
     }
     if (exe) {
       document.querySelectorAll('[data-release-size]').forEach((el) => { el.textContent = `${fmtSize(exe.size)} · Windows 10 & 11, 64-bit`; });
+      // GitHub publishes each file's SHA-256; show it with a link to the VirusTotal scan of that exact file.
+      const sum = /^sha256:([0-9a-f]{64})$/i.exec(exe.digest || '');
+      const verify = document.querySelector('[data-verify]');
+      if (sum && verify) {
+        const hex = sum[1].toLowerCase();
+        const code = verify.querySelector('[data-verify-sum]');
+        code.textContent = `${hex.slice(0, 8)}…${hex.slice(-8)}`;
+        code.title = hex;
+        verify.querySelector('[data-verify-vt]').href = `https://www.virustotal.com/gui/file/${hex}`;
+        verify.hidden = false;
+      }
     }
     const linux = (rel.assets || []).find((a) => /linux.*\.tar\.gz$/i.test(a.name));
     if (linux) {

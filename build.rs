@@ -29,13 +29,15 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "CompanyName", "deuswa"
+      VALUE "CompanyName", "JoshuaSayo"
       VALUE "FileDescription", "TabWheel"
       VALUE "FileVersion", "{version}"
       VALUE "InternalName", "TabWheel"
+      VALUE "LegalCopyright", "Copyright (C) 2026 JoshuaSayo"
       VALUE "OriginalFilename", "TabWheel.exe"
       VALUE "ProductName", "TabWheel"
       VALUE "ProductVersion", "{version}"
+      VALUE "Comments", "Alt+Tab, but it's a weapon wheel. Source and releases: https://github.com/JoshuaSayo/tabwheel"
     END
   END
   BLOCK "VarFileInfo"

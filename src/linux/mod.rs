@@ -390,7 +390,7 @@ impl App {
     // ---------- settings window ----------
 
     fn ui_env(&self) -> Env {
-        Env { startup: apps::autostart_enabled(), startup_label: "Start at login", update: self.update.clone() }
+        Env { startup: apps::autostart_enabled(), startup_label: "Start at login", update: self.update.clone(), admin: None, games: false }
     }
 
     fn open_settings(&mut self, welcome: bool, show_updates: bool) {
@@ -445,6 +445,7 @@ impl App {
                     apps::set_autostart(on);
                     self.sync_tray();
                 }
+                Action::SetAdmin(_) => {} // Windows only; the switch isn't shown here
                 Action::CheckForUpdates => self.check_updates(true),
                 Action::InstallUpdate => self.download_update(),
                 Action::SkipUpdate => {

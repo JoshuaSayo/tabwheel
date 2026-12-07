@@ -245,4 +245,11 @@ mod tests {
         assert!(latest_version(r#"{"message":"API rate limit exceeded"}"#).unwrap_err().contains("rate limit"));
         assert_eq!(latest_version(SAMPLE).unwrap(), "0.4.0");
     }
+
+    #[test]
+    fn checksum_lines_stay_out_of_the_summary() {
+        // What packaging/release/publish.sh and virustotal.sh write: one PR, then heading lines.
+        let body = "## What's Changed\n* Run as administrator and fullscreen games by @JoshuaSayo in https://github.com/x/y/pull/5\n\n\n**Full Changelog**: https://github.com/x/y/compare/v0.3.0...v0.4.0\n\n### Check your download\n#### `TabWheel.exe` SHA-256 `cd47` · [VirusTotal scan](https://www.virustotal.com/gui/file/cd47)\n#### VirusTotal at release time: TabWheel.exe: 0 of 70 engines flag it\n";
+        assert_eq!(summarize(body), "Run as administrator and fullscreen games.");
+    }
 }

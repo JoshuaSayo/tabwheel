@@ -1,0 +1,7 @@
+# Template: the release workflow fills in {{VERSION}}, {{SHA256}} and {{DATE}}.
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.version.1.6.0.schema.json
+PackageIdentifier: JoshuaSayo.TabWheel
+PackageVersion: {{VERSION}}
+DefaultLocale: en-US
+ManifestType: version
+ManifestVersion: 1.6.0
