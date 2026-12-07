@@ -922,8 +922,10 @@ impl Preview {
             let cw = w as f32 / dpi;
             let ch = h as f32 / dpi;
             let tw = p.text_w(Weight::Regular, 12.0, hint);
-            p.rect((cw - tw) / 2.0 - 12.0, ch - 40.0, tw + 24.0, 26.0, 13.0, Rgba::new(0, 0, 0, 0.45));
-            p.text(Weight::Regular, 12.0, hint, (cw - tw) / 2.0, ch - 34.5, Rgba::new(255, 255, 255, 0.8));
+            // Just above the pretend taskbar (the bottom 8%), so it doesn't cover its icons.
+            let top = ch * 0.92 - 36.0;
+            p.rect((cw - tw) / 2.0 - 12.0, top, tw + 24.0, 26.0, 13.0, Rgba::new(0, 0, 0, 0.45));
+            p.text(Weight::Regular, 12.0, hint, (cw - tw) / 2.0, top + 5.5, Rgba::new(255, 255, 255, 0.8));
         }
 
         // Round the corners.

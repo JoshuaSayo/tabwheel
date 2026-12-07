@@ -36,8 +36,8 @@ Hold **Alt** and press **Tab**: the screen freezes, goes gray and blurs, and a r
 up. Flick the mouse toward an app (or keep tapping Tab), let go of Alt, and you're switched. Crisp click sounds
 included, and the wheel animates at your monitor's refresh rate.
 
-It's **free**, it's **one small `.exe`** (about 1 MB) with nothing to install, it idles at around 16 MB of RAM, and it
-**never goes online**. It's written in Rust.
+It's **free**, it's **one small `.exe`** (about 1 MB) with nothing to install, it idles at around 16 MB of RAM, and
+it's yours to tune: animation, speed, colours, backdrop and more, all with a live preview. It's written in Rust.
 
 ## Features
 
@@ -57,6 +57,10 @@ It's **free**, it's **one small `.exe`** (about 1 MB) with nothing to install, i
   <tr>
     <td valign="top"><img src=".github/assets/icons/tap.svg" width="40" align="left" alt="">&nbsp;<b>Quick tap still works</b><br>&nbsp;A fast Alt+Tab tap jumps to your previous window, exactly like before.</td>
     <td valign="top"><img src=".github/assets/icons/toggle.svg" width="40" align="left" alt="">&nbsp;<b>Off switch included</b><br>&nbsp;Turn the wheel off from the tray any time to get the classic switcher back.</td>
+  </tr>
+  <tr>
+    <td valign="top"><img src=".github/assets/icons/sound.svg" width="40" align="left" alt="">&nbsp;<b>Make it yours</b><br>&nbsp;Pick the animation, its speed, the colour, size, backdrop, flick sensitivity and volume, and watch a live preview as you go.</td>
+    <td valign="top"><img src=".github/assets/icons/tap.svg" width="40" align="left" alt="">&nbsp;<b>Stays up to date</b><br>&nbsp;Checks for a new version once a day and asks before installing it, or installs it for you if you tick the box.</td>
   </tr>
 </table>
 
@@ -93,14 +97,16 @@ desktop. Picking one slides you over to that desktop and focuses the app.
 
 1. **Download** [`TabWheel.exe`](https://github.com/JoshuaSayo/tabwheel/releases/latest/download/TabWheel.exe) from the latest [release](../../releases/latest). It's standalone, so it needs nothing installed.
 2. **Run it.** Windows SmartScreen may show a blue *"Windows protected your PC"* box because the app isn't code-signed yet. Click **More info**, then **Run anyway**.
-3. **Hold Alt and press Tab.** A wheel icon sits in your system tray. Right-click it and pick **Start with Windows** to launch it at login.
+3. **Set it up.** The first time, a welcome window opens where you choose whether TabWheel starts with Windows, how it
+   updates, and how the wheel looks and moves. Then **hold Alt and press Tab**. A wheel icon sits in your system tray;
+   click it any time to get back to the settings.
 
-There's no installer, so there's nothing to uninstall: to remove TabWheel, right-click the tray icon, pick **Exit**, and
-delete `TabWheel.exe` (untick **Start with Windows** first if you turned it on). To upgrade, exit the old one and run
-the new one. If start-with-Windows was on, the new copy takes it over. Your settings stay.
+There's no installer, so there's nothing to uninstall: to remove TabWheel, turn off **Start with Windows** in its
+settings, right-click the tray icon, pick **Exit**, and delete `TabWheel.exe`. Updates install themselves in place
+(see below), and your settings stay.
 
 > [!TIP]
-> Every release is built by [GitHub Actions](../../actions/workflows/build.yml) straight from this source code, and the app contains no networking code. No admin rights needed either.
+> Every release is built by [GitHub Actions](../../actions/workflows/build.yml) straight from this source code. No admin rights needed either.
 
 ## Linux
 
@@ -141,28 +147,66 @@ Wayland it shows a message and exits. Pick the **Xorg / X11** session on your lo
 * The tray icon uses StatusNotifierItem. KDE, Cinnamon, Xfce and most panels show it; stock GNOME needs the
   [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/). Without a tray, stop it
   with `tabwheel --quit`.
-* **Start at login** in the tray menu adds `~/.config/autostart/tabwheel.desktop`.
+* The first run opens the same welcome window as on Windows. **Start at login** adds
+  `~/.config/autostart/tabwheel.desktop`.
+* Updates replace the `tabwheel` binary where it is (normally `~/.local/bin`). The update prompt comes as a desktop
+  notification with an **Update now** button when your desktop supports that, and in the settings window otherwise.
+  Downloads use `curl` (or `wget`).
 * Settings live in `~/.config/tabwheel/settings.json` (same format as on Windows, below).
 * Desktop tabs follow your workspaces (`_NET_WM_DESKTOP`), so they work with any EWMH window manager.
 
-## Tray menu and settings
+## Settings
 
-Right-click the tray icon for: **Replace Alt+Tab** (turn the wheel off and get the normal switcher back),
-**Click sounds**, **Start with Windows**, **Open settings file**, and **Exit**.
+Click the tray icon (or start TabWheel again) to open the settings. Every change applies right away and shows in the
+preview:
 
-Settings live in `%AppData%\TabWheel\settings.json` (on Linux, `~/.config/tabwheel/settings.json`):
+| Section | Settings |
+| --- | --- |
+| General | Start with Windows (Start at login on Linux), Replace Alt+Tab |
+| Sound | Click sounds, Volume |
+| Look | Highlight colour, Wheel size, Backdrop: gray blur, colour blur, dim, or none |
+| Motion | Animation: pop, fade, zoom, spin, or none; Animation speed; Highlight: slide or snap |
+| Controls | Flick sensitivity |
+| Updates | Check for updates, Install updates automatically, Check now |
+
+Right-click the tray icon for quick switches: **Settings**, **Replace Alt+Tab**, **Click sounds**, **Start with Windows**,
+**Update to …** (when there's one), and **Exit**.
+
+### Updates
+
+With **Check for updates** on (the default), TabWheel asks GitHub for the latest release shortly after it starts and
+then once a day. When there's a new version it shows a notification; click it to see what's new and choose **Update now**
+or **Skip this version**. Tick **Install updates automatically** to skip the question. The download comes only from
+this repository's releases, and it's checked against the size and SHA-256 checksum GitHub publishes before anything is
+replaced; then TabWheel swaps the file and restarts itself. The check sends nothing about you or your computer, just
+a plain request for the release list. Turn **Check for updates** off and TabWheel never goes online.
+
+### The settings file
+
+Settings live in `%AppData%\TabWheel\settings.json` (on Linux, `~/.config/tabwheel/settings.json`). The settings
+window covers all of it except pinned apps, which you pin from the wheel with <kbd>P</kbd>:
 
 ```json
 {
   "Sounds": true,
+  "Volume": 100,
   "Accent": "#4FA3FF",
   "Radius": 250,
+  "Enabled": true,
+  "Background": "Gray",
+  "Animation": "Pop",
+  "AnimationSpeed": 1.0,
+  "Highlight": "Slide",
+  "Sensitivity": 1.0,
+  "CheckForUpdates": true,
+  "InstallUpdatesAutomatically": false,
   "Pinned": [ { "Path": "C:\\Program Files\\Mozilla Firefox\\firefox.exe", "Name": "Firefox" } ]
 }
 ```
 
-Change `Accent` for a different highlight colour or `Radius` for a bigger or smaller wheel, then restart
-the app. Errors, if any, are logged to `%AppData%\TabWheel\error.log`.
+`Background` is `Gray`, `Color`, `Dim` or `Clear`; `Animation` is `Pop`, `Fade`, `Zoom`, `Spin` or `None`; `Highlight`
+is `Slide` or `Snap`. If you edit the file by hand, restart TabWheel. Errors, if any, are logged to `error.log` in the
+same folder.
 
 ## Build from source
 

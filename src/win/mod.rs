@@ -194,7 +194,7 @@ pub fn run() {
         let welcome = a.session.settings.needs_setup();
         a.tray.add();
         if updated {
-            a.tray.balloon(&format!("TabWheel is updated to {}", update::CURRENT), "Right-click the tray icon for settings.");
+            a.tray.balloon(&format!("TabWheel is updated to {}", update::CURRENT), "Click the tray icon for settings.");
         } else if welcome {
             a.open_settings(true, false);
         } else {
