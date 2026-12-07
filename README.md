@@ -6,6 +6,7 @@
 
 <p align="center">
   <a href="https://github.com/JoshuaSayo/tabwheel/releases/latest/download/TabWheel.exe"><img src=".github/assets/btn-download.svg" alt="Download for Windows" height="48"></a>&nbsp;
+  <a href="https://github.com/JoshuaSayo/tabwheel/releases/latest/download/TabWheel-linux-x86_64.tar.gz"><img src=".github/assets/btn-download-linux.svg" alt="Download for Linux" height="48"></a>&nbsp;
   <a href="https://tabwheel.vercel.app/#demo"><img src=".github/assets/btn-demo.svg" alt="Try it in your browser" height="48"></a>&nbsp;
   <a href="https://ko-fi.com/deuswa"><img src=".github/assets/btn-kofi.svg" alt="Support on Ko-fi" height="48"></a>
 </p>
@@ -15,6 +16,7 @@
   <a href="https://github.com/JoshuaSayo/tabwheel/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/JoshuaSayo/tabwheel/total?style=for-the-badge&color=4FA3FF&labelColor=0B0D12"></a>
   <a href="https://github.com/JoshuaSayo/tabwheel/actions/workflows/build.yml"><img alt="Build" src="https://img.shields.io/github/actions/workflow/status/JoshuaSayo/tabwheel/build.yml?branch=main&style=for-the-badge&label=build&labelColor=0B0D12"></a>
   <img alt="Windows 10 and 11" src="https://img.shields.io/badge/windows-10%20%7C%2011-4FA3FF?style=for-the-badge&labelColor=0B0D12">
+  <a href="#linux"><img alt="Linux (X11)" src="https://img.shields.io/badge/linux-X11-4FA3FF?style=for-the-badge&labelColor=0B0D12"></a>
   <img alt="Free" src="https://img.shields.io/badge/price-free-4ADE80?style=for-the-badge&labelColor=0B0D12">
 </p>
 
@@ -28,13 +30,14 @@
 
 <img src=".github/assets/divider.svg" width="100%" alt="">
 
-**TabWheel** is a game-style **weapon wheel for Alt+Tab** on Windows 10 and 11.
+**TabWheel** is a game-style **weapon wheel for Alt+Tab** on Windows 10 and 11, and on Linux desktops running X11.
 
 Hold **Alt** and press **Tab**: the screen freezes, goes gray and blurs, and a radial wheel of your open apps pops
 up. Flick the mouse toward an app (or keep tapping Tab), let go of Alt, and you're switched. Crisp click sounds
 included, and the wheel animates at your monitor's refresh rate.
 
-It's **free**, it's **one `.exe`** with nothing to install, and it **never goes online**.
+It's **free**, it's **one small `.exe`** (about 1 MB) with nothing to install, it idles at around 16 MB of RAM, and
+it's yours to tune: animation, speed, colours, backdrop and more, all with a live preview. It's written in Rust.
 
 ## Features
 
@@ -54,6 +57,10 @@ It's **free**, it's **one `.exe`** with nothing to install, and it **never goes 
   <tr>
     <td valign="top"><img src=".github/assets/icons/tap.svg" width="40" align="left" alt="">&nbsp;<b>Quick tap still works</b><br>&nbsp;A fast Alt+Tab tap jumps to your previous window, exactly like before.</td>
     <td valign="top"><img src=".github/assets/icons/toggle.svg" width="40" align="left" alt="">&nbsp;<b>Off switch included</b><br>&nbsp;Turn the wheel off from the tray any time to get the classic switcher back.</td>
+  </tr>
+  <tr>
+    <td valign="top"><img src=".github/assets/icons/sound.svg" width="40" align="left" alt="">&nbsp;<b>Make it yours</b><br>&nbsp;Pick the animation, its speed, the colour, size, backdrop, flick sensitivity and volume, and watch a live preview as you go.</td>
+    <td valign="top"><img src=".github/assets/icons/tap.svg" width="40" align="left" alt="">&nbsp;<b>Stays up to date</b><br>&nbsp;Checks for a new version once a day and asks before installing it, or installs it for you if you tick the box.</td>
   </tr>
 </table>
 
@@ -86,45 +93,136 @@ desktop. Picking one slides you over to that desktop and focuses the app.
 
 </details>
 
-## Install
+## Install on Windows
 
 1. **Download** [`TabWheel.exe`](https://github.com/JoshuaSayo/tabwheel/releases/latest/download/TabWheel.exe) from the latest [release](../../releases/latest). It's standalone, so it needs nothing installed.
 2. **Run it.** Windows SmartScreen may show a blue *"Windows protected your PC"* box because the app isn't code-signed yet. Click **More info**, then **Run anyway**.
-3. **Hold Alt and press Tab.** A wheel icon sits in your system tray. Right-click it and pick **Start with Windows** to launch it at login.
+3. **Set it up.** The first time, a welcome window opens where you choose whether TabWheel starts with Windows, how it
+   updates, and how the wheel looks and moves. Then **hold Alt and press Tab**. A wheel icon sits in your system tray;
+   click it any time to get back to the settings.
+
+There's no installer, so there's nothing to uninstall: to remove TabWheel, turn off **Start with Windows** in its
+settings, right-click the tray icon, pick **Exit**, and delete `TabWheel.exe`. Updates install themselves in place
+(see below), and your settings stay.
 
 > [!TIP]
-> Every release is built by [GitHub Actions](../../actions/workflows/build.yml) straight from this source code, and the app contains no networking code. No admin rights needed either.
+> Every release is built by [GitHub Actions](../../actions/workflows/build.yml) straight from this source code. No admin rights needed either.
 
-## Tray menu and settings
+## Linux
 
-Right-click the tray icon for: **Replace Alt+Tab** (turn the wheel off and get the normal switcher back),
-**Click sounds**, **Start with Windows**, **Open settings file**, and **Exit**.
+TabWheel runs on Linux desktops that use an **X11 session** (Xorg): GNOME on Xorg, KDE Plasma (X11), Cinnamon, MATE,
+Xfce, i3, Openbox and so on. It has the same wheel, frozen gray backdrop, click sounds, desktop tabs, pinning and quick tap.
 
-Settings live in `%AppData%\TabWheel\settings.json`:
+**Install**
+
+```sh
+tar xzf TabWheel-linux-x86_64.tar.gz
+cd TabWheel-linux-x86_64
+./install.sh
+```
+
+That copies `tabwheel` to `~/.local/bin`, adds a **TabWheel** entry to your app menu and starts it. No sudo needed.
+`./install.sh --uninstall` removes it again. You can also just run `./tabwheel` from the folder.
+The binary is built on Ubuntu 22.04 for x86-64 and only needs glibc and ALSA (`libasound2`), which every desktop has.
+
+**Free up Alt+Tab first.** Your desktop's own switcher owns Alt+Tab, and X11 only lets one app have a shortcut.
+If it's taken, TabWheel tells you so in a notification. Turn the desktop's shortcut off, then tick **Replace Alt+Tab**
+in TabWheel's tray menu (or start TabWheel again):
+
+| Desktop | How |
+| --- | --- |
+| GNOME | `gsettings set org.gnome.desktop.wm.keybindings switch-applications "['<Super>Tab']"` and `gsettings set org.gnome.desktop.wm.keybindings switch-applications-backward "['<Shift><Super>Tab']"`. Also check `switch-windows` and `switch-windows-backward` (Settings, Keyboard, View and Customise Shortcuts, Navigation). |
+| Cinnamon | Settings, Keyboard, Shortcuts, Windows: clear **Switch between windows** and **Switch between windows backwards**. |
+| KDE Plasma | System Settings, Shortcuts, KWin: clear **Walk Through Windows** and **Walk Through Windows (Reverse)**. |
+| Xfce | Settings, Window Manager, Keyboard: clear **Cycle windows** and **Cycle windows (Reverse)**. |
+| MATE | Keyboard Shortcuts, Window Management: disable **Move between windows**. |
+
+**Why not Wayland?** Wayland deliberately stops apps from grabbing global shortcuts like Alt+Tab, capturing the screen
+on their own, listing other apps' windows and raising them. Those are exactly the four things TabWheel needs, so on
+Wayland it shows a message and exits. Pick the **Xorg / X11** session on your login screen (for example
+"GNOME on Xorg" or "Plasma (X11)").
+
+**Good to know**
+
+* The tray icon uses StatusNotifierItem. KDE, Cinnamon, Xfce and most panels show it; stock GNOME needs the
+  [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/). Without a tray, stop it
+  with `tabwheel --quit`.
+* The first run opens the same welcome window as on Windows. **Start at login** adds
+  `~/.config/autostart/tabwheel.desktop`.
+* Updates replace the `tabwheel` binary where it is (normally `~/.local/bin`). The update prompt comes as a desktop
+  notification with an **Update now** button when your desktop supports that, and in the settings window otherwise.
+  Downloads use `curl` (or `wget`).
+* Settings live in `~/.config/tabwheel/settings.json` (same format as on Windows, below).
+* Desktop tabs follow your workspaces (`_NET_WM_DESKTOP`), so they work with any EWMH window manager.
+
+## Settings
+
+Click the tray icon (or start TabWheel again) to open the settings. Every change applies right away and shows in the
+preview:
+
+| Section | Settings |
+| --- | --- |
+| General | Start with Windows (Start at login on Linux), Replace Alt+Tab |
+| Sound | Click sounds, Volume |
+| Look | Highlight colour, Wheel size, Backdrop: gray blur, colour blur, dim, or none |
+| Motion | Animation: pop, fade, zoom, spin, or none; Animation speed; Highlight: slide or snap |
+| Controls | Flick sensitivity |
+| Updates | Check for updates, Install updates automatically, Check now |
+
+Right-click the tray icon for quick switches: **Settings**, **Replace Alt+Tab**, **Click sounds**, **Start with Windows**,
+**Update to …** (when there's one), and **Exit**.
+
+### Updates
+
+With **Check for updates** on (the default), TabWheel asks GitHub for the latest release shortly after it starts and
+then once a day. When there's a new version it shows a notification; click it to see what's new and choose **Update now**
+or **Skip this version**. Tick **Install updates automatically** to skip the question. The download comes only from
+this repository's releases, and it's checked against the size and SHA-256 checksum GitHub publishes before anything is
+replaced; then TabWheel swaps the file and restarts itself. The check sends nothing about you or your computer, just
+a plain request for the release list. Turn **Check for updates** off and TabWheel never goes online.
+
+### The settings file
+
+Settings live in `%AppData%\TabWheel\settings.json` (on Linux, `~/.config/tabwheel/settings.json`). The settings
+window covers all of it except pinned apps, which you pin from the wheel with <kbd>P</kbd>:
 
 ```json
 {
   "Sounds": true,
+  "Volume": 100,
   "Accent": "#4FA3FF",
   "Radius": 250,
+  "Enabled": true,
+  "Background": "Gray",
+  "Animation": "Pop",
+  "AnimationSpeed": 1.0,
+  "Highlight": "Slide",
+  "Sensitivity": 1.0,
+  "CheckForUpdates": true,
+  "InstallUpdatesAutomatically": false,
   "Pinned": [ { "Path": "C:\\Program Files\\Mozilla Firefox\\firefox.exe", "Name": "Firefox" } ]
 }
 ```
 
-Change `Accent` for a different highlight colour or `Radius` for a bigger or smaller wheel, then restart
-the app. Errors, if any, are logged to `%AppData%\TabWheel\error.log`.
+`Background` is `Gray`, `Color`, `Dim` or `Clear`; `Animation` is `Pop`, `Fade`, `Zoom`, `Spin` or `None`; `Highlight`
+is `Slide` or `Snap`. If you edit the file by hand, restart TabWheel. Errors, if any, are logged to `error.log` in the
+same folder.
 
 ## Build from source
 
-1. Install the **.NET 10 SDK** (x64): https://dotnet.microsoft.com/download/dotnet/10.0
-2. Double-click **`run.bat`** (or run `dotnet run --project src\TabWheel.csproj -c Release`).
-3. A wheel icon appears in the system tray. Hold Alt and press Tab. (No need to run it as administrator.)
+TabWheel is plain Rust with no runtime to install. Get Rust from [rustup.rs](https://rustup.rs).
 
-To get a standalone `TabWheel.exe` that runs on any PC without .NET installed, double-click
-**`publish.bat`**. The exe ends up in `dist\`. (Every push to main also builds one; see the **Actions** tab.)
+**Windows:** install the *Desktop development with C++* workload from the Visual Studio Build Tools (rustup offers to),
+then double-click **`run.bat`** (or run `cargo run --release`). A wheel icon appears in the system tray.
+Double-click **`publish.bat`** to get a standalone `TabWheel.exe` in `dist\`. No need to run it as administrator.
 
-**Releasing:** bump `<Version>` in `src/TabWheel.csproj` and merge to main. The build then creates a
-release `v<Version>` with the exe attached.
+**Linux:** install the ALSA headers (`sudo apt install libasound2-dev`, `sudo dnf install alsa-lib-devel`, or
+`sudo pacman -S alsa-lib`), then run `cargo run --release`. The binary is `target/release/tabwheel`.
+
+`cargo test` runs the unit tests. Every push builds both versions; see the **Actions** tab.
+
+**Releasing:** bump `version` in `Cargo.toml` and merge to main. The build then creates a release `v<version>` with
+`TabWheel.exe` and `TabWheel-linux-x86_64.tar.gz` attached.
 
 **Website:** the landing page at [tabwheel.vercel.app](https://tabwheel.vercel.app) lives in [`site/`](site/). It's plain
 HTML, CSS and JavaScript with no build step. Vercel deploys it from `main` (root directory `site`) and
@@ -132,16 +230,24 @@ builds a preview for every pull request.
 
 ## How it works
 
+The wheel, the frosted backdrop and the text are drawn on the CPU with [tiny-skia](https://github.com/linebender/tiny-skia)
+and [ab_glyph](https://github.com/alexheretic/ab-glyph), so both platforms share one renderer and only the plumbing differs.
+
 | Piece | File |
 | --- | --- |
-| Global low-level keyboard hook (`WH_KEYBOARD_LL`) on its own thread. Swallows Tab while Alt is held, so Windows' own switcher never appears. | `src/KeyboardHook.cs` |
-| Lists Alt+Tab-eligible windows in most-recently-used order (skips tool windows, cloaked/suspended Store apps, etc.) and gets 48px shell icons. | `src/WindowList.cs` |
-| Full-screen, never-focused backdrop per monitor: a screenshot that fades to a tiny grayscale copy stretched back up with a GPU blur. | `src/BackdropWindow.cs` |
-| The wheel's backdrop. Builds tabs from virtual desktops and drives the per-frame loop from `CompositionTarget.Rendering`. | `src/OverlayWindow.cs` |
-| Virtual desktops (documented `IVirtualDesktopManager` + Explorer's registry key for names/order) and monitor numbering. | `src/Desktops.cs` |
-| The wheel itself, drawn immediate-mode each frame: sliding highlight wedge, hover pop, labels, tabs. | `src/WheelControl.cs` |
-| Click/equip/open sounds synthesised in code and played from memory with `PlaySound`. | `src/Sounds.cs` |
-| Tray icon, single instance, start-with-Windows. | `src/Program.cs` |
+| The wheel itself: sliding highlight wedge, hover pop, icons, labels, tabs, pages, toast. | `src/wheel.rs` |
+| What's in the wheel: tabs per desktop plus PINNED, pinning, quick tap, flick selection. | `src/session.rs` |
+| Frozen backdrop: a tiny grayscale, blurred copy of the screen, cross-faded in and redrawn only where it changed. | `src/gfx.rs` |
+| Click/equip/open sounds synthesised in code. No sound files. | `src/sounds.rs` |
+| **Windows:** global low-level keyboard hook (`WH_KEYBOARD_LL`) on its own thread. Swallows Tab while Alt is held, so Windows' own switcher never appears. | `src/win/hook.rs` |
+| **Windows:** Alt+Tab-eligible windows in most-recently-used order (skips tool windows, cloaked Store apps) with shell icons. | `src/win/winlist.rs` |
+| **Windows:** never-focused topmost overlay per monitor, drawn with GDI and paced with `DwmFlush`. | `src/win/overlay.rs` |
+| **Windows:** virtual desktops (documented `IVirtualDesktopManager` plus Explorer's registry key for names and order). | `src/win/desktops.rs` |
+| **Windows:** tray icon, single instance, start with Windows, `PlaySound` from memory. | `src/win/mod.rs`, `src/win/tray.rs` |
+| **Linux:** passive X11 grab of Alt+Tab, then a keyboard and pointer grab while the wheel is open. | `src/linux/mod.rs` |
+| **Linux:** window list, icons, workspaces and activation through EWMH; RandR for monitors. | `src/linux/x11.rs` |
+| **Linux:** override-redirect overlay per monitor using MIT-SHM. | `src/linux/overlay.rs` |
+| **Linux:** StatusNotifierItem tray, ALSA sound, app names and icons from `.desktop` files. | `src/linux/tray.rs`, `src/linux/audio.rs`, `src/linux/apps.rs` |
 
 ## Known limits
 
@@ -150,6 +256,8 @@ builds a preview for every pull request.
 * Exclusive-fullscreen games can't be drawn over; borderless/windowed games are fine.
 * Ctrl+Alt+Del, the lock screen and UAC prompts are off limits to every app, so the wheel won't show there.
 * Some Store apps show a generic icon.
+* **Linux:** X11 sessions only (see [why not Wayland](#linux)). Fullscreen games that bypass the compositor or grab
+  the keyboard themselves won't show the wheel. Apps without an icon show a letter tile.
 
 <img src=".github/assets/divider.svg" width="100%" alt="">
 
