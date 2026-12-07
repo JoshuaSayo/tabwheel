@@ -102,6 +102,7 @@
               </div>
             </div>
             <canvas class="wheel-canvas" aria-hidden="true"></canvas>
+            <button class="fs-exit" type="button" data-fullscreen-exit>Exit full screen</button>
             <div class="demo-hud" aria-hidden="true">
               <span class="kc kc-wide" data-key="alt">Alt</span>
               <span class="kc kc-wide" data-key="tab">Tab</span>
@@ -115,11 +116,12 @@
           <p class="demo-how">
             <span><b>Mouse:</b> press and hold on the screen, flick toward an app, let go.</span>
             <span><b>Touch:</b> hold your finger down, drag, release.</span>
-            <span><b>Keyboard:</b> focus it, hold <kbd>Space</kbd>, tap <kbd>Tab</kbd>, try <kbd>Q</kbd>/<kbd>E</kbd> and <kbd>P</kbd>.</span>
+            <span><b>Keyboard:</b> click it, then hold <kbd>Space</kbd> like <kbd>Alt</kbd> and just move the mouse, or tap <kbd>Tab</kbd>. <kbd>Q</kbd>/<kbd>E</kbd> change tabs, <kbd>P</kbd> pins.</span>
           </p>
           <p class="demo-note">
             This demo is a faithful browser port of the app's own drawing code, with made-up apps. Browsers can't catch the real <kbd>Alt</kbd>+<kbd>Tab</kbd>, so here you press and hold instead.
             <button class="sound-toggle" type="button" aria-pressed="true" data-sound-toggle>Sound on</button>
+            <button class="fs-btn" type="button" data-fullscreen hidden>Full screen</button>
           </p>
         </div>
         <p class="sr-only" aria-live="polite" data-live></p>
