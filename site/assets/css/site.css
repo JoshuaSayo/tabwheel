@@ -460,3 +460,5 @@ h1 { font-size: clamp(42px, 7.6vw, 92px); letter-spacing: -.02em; line-height: .
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
 }
+.dl-copy .btn + .btn { margin: 10px 0 0 10px; }
+@media (max-width: 560px) { .dl-copy .btn + .btn { margin-left: 0; } }

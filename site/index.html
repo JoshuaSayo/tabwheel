@@ -25,8 +25,8 @@
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
     "name": "TabWheel",
-    "description": "A game-style radial weapon wheel that replaces Alt+Tab on Windows 10 and 11.",
-    "operatingSystem": "Windows 10, Windows 11",
+    "description": "A game-style radial weapon wheel that replaces Alt+Tab on Windows 10 and 11 and Linux (X11).",
+    "operatingSystem": "Windows 10, Windows 11, Linux (X11)",
     "applicationCategory": "UtilitiesApplication",
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
     "downloadUrl": "https://github.com/JoshuaSayo/tabwheel/releases/latest/download/TabWheel.exe",
@@ -66,7 +66,7 @@
     <section class="hero">
       <div class="hero-bg" aria-hidden="true"><div class="hero-rings"></div></div>
       <div class="wrap hero-copy">
-        <p class="eyebrow"><span class="dot"></span>Free for Windows 10 &amp; 11<span class="sep">/</span><span data-release-version>Latest release</span></p>
+        <p class="eyebrow"><span class="dot"></span>Free for Windows 10 &amp; 11 and Linux<span class="sep">/</span><span data-release-version>Latest release</span></p>
         <h1>Alt+Tab,<br><span class="h1-accent">but it's a weapon wheel.</span></h1>
         <p class="lede">Hold <kbd>Alt</kbd>, tap <kbd>Tab</kbd>, flick toward the app you want, let go. TabWheel swaps the flat Windows switcher for a radial wheel that freezes your screen, blurs it, and clicks into place like a game&nbsp;HUD.</p>
         <div class="cta-row">
@@ -77,6 +77,7 @@
           <a class="btn btn-ghost btn-lg" href="#demo">Try it in your browser</a>
         </div>
         <p class="cta-meta"><span>Free</span><span>One .exe, no installer</span><span data-release-size>Windows 10 &amp; 11, 64-bit</span></p>
+        <p class="dl-alt">On Linux? <a href="https://github.com/JoshuaSayo/tabwheel/releases/latest/download/TabWheel-linux-x86_64.tar.gz">Download for Linux</a> (X11 desktops)</p>
         <p class="phone-note">On your phone? TabWheel runs on Windows PCs. <button type="button" data-share>Send this page to my PC</button></p>
       </div>
 
@@ -294,7 +295,12 @@
               <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M11 3h2v9.6l3.3-3.3 1.4 1.4L12 16.4l-5.7-5.7 1.4-1.4 3.3 3.3V3Zm-7 15h16v2H4v-2Z"/></svg>
               Download TabWheel.exe
             </a>
-            <p class="dl-alt"><a href="https://github.com/JoshuaSayo/tabwheel/releases">All releases and notes</a> · <a href="https://github.com/JoshuaSayo/tabwheel#build-and-run">Build it from source</a></p>
+            <a class="btn btn-ghost btn-lg" href="https://github.com/JoshuaSayo/tabwheel/releases/latest/download/TabWheel-linux-x86_64.tar.gz">
+              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M11 3h2v9.6l3.3-3.3 1.4 1.4L12 16.4l-5.7-5.7 1.4-1.4 3.3 3.3V3Zm-7 15h16v2H4v-2Z"/></svg>
+              Linux (X11)
+            </a>
+            <p class="dl-alt"><span data-release-size-linux>Linux: 64-bit, X11 sessions</span> · <a href="https://github.com/JoshuaSayo/tabwheel#linux">Linux setup</a></p>
+            <p class="dl-alt"><a href="https://github.com/JoshuaSayo/tabwheel/releases">All releases and notes</a> · <a href="https://github.com/JoshuaSayo/tabwheel#build-from-source">Build it from source</a></p>
           </div>
           <ol class="dl-steps">
             <li><b>Download</b> <code>TabWheel.exe</code> and put it anywhere you like.</li>
@@ -365,7 +371,12 @@
           </details>
           <details>
             <summary>Which versions of Windows does it support?</summary>
-            <p>Windows 10 and 11, 64-bit. It's a single self-contained file, so you don't need .NET or anything else installed.</p>
+            <p>Windows 10 and 11, 64-bit. It's a single self-contained file of about 1&nbsp;MB, so you don't need anything else installed.</p>
+          </details>
+          <details>
+            <summary>Does it work on Linux?</summary>
+            <p>Yes, on X11 desktops (Xorg sessions of GNOME, KDE Plasma, Xfce, Cinnamon, MATE and most window managers). Unpack the <a href="https://github.com/JoshuaSayo/tabwheel/releases/latest/download/TabWheel-linux-x86_64.tar.gz">Linux download</a> and run <code>./install.sh</code>. Most desktops already use Alt+Tab for their own switcher, so turn that shortcut off first; the <a href="https://github.com/JoshuaSayo/tabwheel#linux">Linux notes</a> show how.</p>
+            <p>Wayland sessions aren't supported: Wayland doesn't let apps take over Alt+Tab, capture the screen or list other apps' windows. Pick the "Xorg" or "X11" session at the login screen instead.</p>
           </details>
         </div>
       </div>
