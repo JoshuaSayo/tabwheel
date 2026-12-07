@@ -38,6 +38,7 @@ impl Rect {
     pub fn bottom(&self) -> i32 {
         self.y + self.h
     }
+    #[cfg_attr(windows, allow(dead_code))]
     pub fn contains(&self, px: i32, py: i32) -> bool {
         px >= self.x && py >= self.y && px < self.right() && py < self.bottom()
     }

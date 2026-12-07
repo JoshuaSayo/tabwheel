@@ -9,6 +9,8 @@ pub const FLICK_RADIUS: f32 = 140.0; // DIPs: the hidden cursor is kept inside t
 pub const DEAD_ZONE: f32 = 26.0; // DIPs: smaller movements don't change the selection
 const PINNED_HINT: &str = "No pinned apps yet.\nPress P on an app to pin it.";
 
+/// What the Windows keyboard hook asks the UI thread to do. (Linux handles keys directly.)
+#[cfg_attr(not(windows), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
     Open,
@@ -24,6 +26,7 @@ pub enum Command {
     PageNext,
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 impl Command {
     pub fn to_u32(self) -> u32 {
         self as u32
@@ -94,10 +97,6 @@ impl Session {
         }
         self.tabs.push(TabDef { name: "Pinned".into(), desktop: None, pinned: true });
         self.wheel.tab_names = self.tabs.iter().map(|t| t.name.clone()).collect();
-    }
-
-    pub fn current_desktop(&self) -> DesktopId {
-        self.current
     }
 
     fn items_for(&self, tab: usize, icons: &mut dyn IconSource) -> Vec<WheelItem> {
