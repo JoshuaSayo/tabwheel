@@ -92,6 +92,14 @@ pub struct Settings {
     /// The welcome screen version last seen (see [`SETUP_VERSION`]).
     #[serde(deserialize_with = "lenient")]
     pub setup_done: u32,
+    /// Windows: run an administrator copy (started by a scheduled task) so the wheel also works
+    /// while an app that runs as administrator is in front.
+    #[serde(deserialize_with = "lenient")]
+    pub run_as_admin: bool,
+    /// Windows: minimize a game in exclusive fullscreen before showing the wheel, since nothing
+    /// can draw over it. Off: draw over it anyway (fine for borderless and most modern games).
+    #[serde(deserialize_with = "lenient_true")]
+    pub fullscreen_games: bool,
     pub pinned: Vec<PinnedApp>,
 }
 
@@ -112,9 +120,17 @@ impl Default for Settings {
             install_updates_automatically: false,
             skipped_version: String::new(),
             setup_done: 0,
+            run_as_admin: false,
+            fullscreen_games: true,
             pinned: Vec::new(),
         }
     }
+}
+
+/// Like [`lenient`], for a flag that's on unless the file says otherwise.
+fn lenient_true<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(v.as_bool().unwrap_or(true))
 }
 
 /// Use the default for a value of the wrong type instead of throwing the whole file away.
@@ -284,11 +300,13 @@ mod tests {
         assert_eq!(s.radius(), 250.0);
         assert_eq!((s.animation, s.background, s.highlight), (Animation::Pop, Background::Gray, Highlight::Slide));
         assert!(s.needs_setup());
+        assert!(s.fullscreen_games && !s.run_as_admin);
     }
 
     #[test]
     fn bad_values_fall_back_one_field_at_a_time() {
-        let s: Settings = serde_json::from_str(r##"{"Animation":"Wobble","Volume":"loud","AnimationSpeed":0,"Accent":"#FF0000","Background":"Dim"}"##).unwrap();
+        let s: Settings = serde_json::from_str(r##"{"Animation":"Wobble","Volume":"loud","AnimationSpeed":0,"Accent":"#FF0000","Background":"Dim","FullscreenGames":"yes","RunAsAdmin":1}"##).unwrap();
+        assert!(s.fullscreen_games && !s.run_as_admin);
         assert_eq!(s.animation, Animation::Pop);
         assert_eq!(s.volume, 0); // wrong type: u32's default
         assert_eq!(s.animation_speed(), 1.0);

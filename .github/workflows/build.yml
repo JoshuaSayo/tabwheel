@@ -16,6 +16,12 @@ jobs:
   windows:
     name: Windows exe
     runs-on: windows-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    outputs:
+      attested: ${{ steps.attest.outcome == 'success' }}
     steps:
       - uses: actions/checkout@v4
       - name: Rust toolchain
@@ -27,6 +33,14 @@ jobs:
       - name: Collect
         shell: bash
         run: mkdir -p dist && cp target/release/tabwheel.exe dist/TabWheel.exe
+      # Signed proof that this exe was built here from this commit (gh attestation verify).
+      - name: Attest build provenance
+        id: attest
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: dist/TabWheel.exe
       - uses: actions/upload-artifact@v4
         with:
           name: TabWheel-win-x64
@@ -36,6 +50,10 @@ jobs:
     name: Linux binary
     # Built on the oldest supported runner so the binary runs on older glibc (Ubuntu 22.04, Debian 12 and newer).
     runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v4
       - name: Build dependencies
@@ -56,18 +74,28 @@ jobs:
           cp packaging/linux/install.sh packaging/linux/tabwheel.desktop assets/tabwheel.png "$dir/"
           chmod +x "$dir/tabwheel" "$dir/install.sh"
           tar -czf "dist/$dir.tar.gz" "$dir"
+      - name: Attest build provenance
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: dist/TabWheel-linux-x86_64.tar.gz
       - uses: actions/upload-artifact@v4
         with:
           name: TabWheel-linux-x86_64
           path: dist/TabWheel-linux-x86_64.tar.gz
 
   # On main, publish a GitHub Release named after `version` in Cargo.toml, unless that version was
-  # already released. Bump the version to ship a new release.
+  # already released. Bump the version to ship a new release (and the in-app update to it).
   release:
     name: Publish release
     needs: [windows, linux]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    outputs:
+      created: ${{ steps.publish.outputs.created }}
+      version: ${{ steps.publish.outputs.version }}
+      exe_sha256: ${{ steps.publish.outputs.exe_sha256 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -75,14 +103,47 @@ jobs:
           path: dist
           merge-multiple: true
       - name: Publish GitHub Release
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
+          VT_API_KEY: ${{ secrets.VT_API_KEY }}
+          ATTESTED: ${{ needs.windows.outputs.attested }}
+        run: bash packaging/release/publish.sh
+      # Optional: add a VT_API_KEY secret (free VirusTotal account) to scan every release.
+      - name: Add VirusTotal results to the notes
+        if: steps.publish.outputs.scanned == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VT_API_KEY: ${{ secrets.VT_API_KEY }}
+        run: bash packaging/release/virustotal.sh report "v${{ steps.publish.outputs.version }}" dist/TabWheel.exe dist/TabWheel-linux-x86_64.tar.gz
+
+  # Optional: add a WINGET_TOKEN secret (classic token with public_repo scope) to open a pull request
+  # on microsoft/winget-pkgs for every new release, so `winget install JoshuaSayo.TabWheel` stays current.
+  winget:
+    name: Submit to winget
+    needs: release
+    if: needs.release.outputs.created == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Submit manifest
+        shell: pwsh
+        env:
+          WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          VERSION: ${{ needs.release.outputs.version }}
+          SHA256: ${{ needs.release.outputs.exe_sha256 }}
         run: |
-          version=$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -n1)
-          tag="v${version}"
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release $tag already exists. Bump version in Cargo.toml to publish a new one."
-          else
-            gh release create "$tag" dist/TabWheel.exe dist/TabWheel-linux-x86_64.tar.gz --repo "$GITHUB_REPOSITORY" \
-              --target "$GITHUB_SHA" --title "TabWheel $tag" --generate-notes
-          fi
+          if (-not $env:WINGET_CREATE_GITHUB_TOKEN) { Write-Host "No WINGET_TOKEN secret, so nothing was sent to winget."; exit 0 }
+          $out = "winget-manifests/$env:VERSION"
+          New-Item -ItemType Directory $out -Force | Out-Null
+          $date = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd')
+          foreach ($f in Get-ChildItem packaging/winget/*.yaml) {
+            $text = (Get-Content $f -Raw) -replace '(?m)^# Template:.*\r?\n', ''
+            $text = $text.Replace('{{VERSION}}', $env:VERSION).Replace('{{SHA256}}', $env:SHA256.ToUpper()).Replace('{{DATE}}', $date)
+            Set-Content -Path (Join-Path $out $f.Name) -Value $text -NoNewline -Encoding utf8NoBOM
+          }
+          Get-ChildItem $out | ForEach-Object { Write-Host "--- $($_.Name)"; Get-Content $_ }
+          Invoke-WebRequest https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
+          .\wingetcreate.exe submit --prtitle "JoshuaSayo.TabWheel version $env:VERSION" $out
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

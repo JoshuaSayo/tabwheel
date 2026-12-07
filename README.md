@@ -101,12 +101,28 @@ desktop. Picking one slides you over to that desktop and focuses the app.
    updates, and how the wheel looks and moves. Then **hold Alt and press Tab**. A wheel icon sits in your system tray;
    click it any time to get back to the settings.
 
-There's no installer, so there's nothing to uninstall: to remove TabWheel, turn off **Start with Windows** in its
-settings, right-click the tray icon, pick **Exit**, and delete `TabWheel.exe`. Updates install themselves in place
-(see below), and your settings stay.
+There's no installer, so there's nothing to uninstall: to remove TabWheel, turn off **Run as administrator** (if you
+turned it on) and **Start with Windows** in its settings, right-click the tray icon, pick **Exit**, and delete
+`TabWheel.exe`. Updates install themselves in place (see below), and your settings stay.
 
 > [!TIP]
 > Every release is built by [GitHub Actions](../../actions/workflows/build.yml) straight from this source code. No admin rights needed either.
+
+### Check your download
+
+Each [release](../../releases/latest) lists the SHA-256 checksum of every file and links to its
+[VirusTotal](https://www.virustotal.com) scan. The website shows the same for the current version. To check a file
+you downloaded:
+
+```powershell
+Get-FileHash .\TabWheel.exe            # compare with the SHA-256 in the release notes
+gh attestation verify .\TabWheel.exe --repo JoshuaSayo/tabwheel   # proves GitHub Actions built it from this repo
+```
+
+The exe's properties name the publisher (JoshuaSayo), the version and this repository. TabWheel isn't code-signed, and
+a keyboard hook plus screen capture plus self-updating is what some heuristic antivirus engines look for, so one or
+two lesser-known engines on VirusTotal sometimes flag a release. Those are false positives and get reported to the
+vendor; the source is all here if you'd rather [build it yourself](#build-from-source).
 
 ## Linux
 
@@ -162,12 +178,14 @@ preview:
 
 | Section | Settings |
 | --- | --- |
-| General | Start with Windows (Start at login on Linux), Replace Alt+Tab |
+| General | Start with Windows (Start at login on Linux), Replace Alt+Tab, Run as administrator\*, Show over fullscreen games\* |
 | Sound | Click sounds, Volume |
 | Look | Highlight colour, Wheel size, Backdrop: gray blur, colour blur, dim, or none |
 | Motion | Animation: pop, fade, zoom, spin, or none; Animation speed; Highlight: slide or snap |
 | Controls | Flick sensitivity |
 | Updates | Check for updates, Install updates automatically, Check now |
+
+\* Windows only; see [Games and admin apps](#games-and-admin-apps).
 
 Right-click the tray icon for quick switches: **Settings**, **Replace Alt+Tab**, **Click sounds**, **Start with Windows**,
 **Update to …** (when there's one), and **Exit**.
@@ -180,6 +198,23 @@ or **Skip this version**. Tick **Install updates automatically** to skip the que
 this repository's releases, and it's checked against the size and SHA-256 checksum GitHub publishes before anything is
 replaced; then TabWheel swaps the file and restarts itself. The check sends nothing about you or your computer, just
 a plain request for the release list. Turn **Check for updates** off and TabWheel never goes online.
+
+### Games and admin apps
+
+**Fullscreen games.** A game in *exclusive* fullscreen owns the screen, and no other app can draw over it. With
+**Show over fullscreen games** on (the default), TabWheel minimizes such a game first, the same way Windows' own
+Alt+Tab switches away from it, then shows the wheel. Pick another app to switch, or press <kbd>Esc</kbd> (or right-click)
+to go straight back into the game. Borderless and windowed games don't need this; the wheel draws right over them.
+Turn the switch off if you'd rather TabWheel never minimizes a game.
+
+**Apps running as administrator.** Windows keeps normal apps from seeing keys typed into an app that runs as
+administrator (and from switching to it), so over those you'd get the regular Alt+Tab. Turn on **Run as administrator**
+and Windows asks for permission once. TabWheel then copies itself to `C:\Program Files\TabWheel`, where only
+administrators can change it, and adds a scheduled task, *TabWheel as administrator (your name)*, that starts that copy
+with administrator rights. Starting TabWheel normally (at sign-in or from the Start menu) now starts the task and steps
+aside, so there's no prompt each time. Apps you open from the wheel still start as normal apps. Turning the switch off
+removes the task and the Program Files copy and goes back to the normal copy. Your Windows account has to be an
+administrator for this.
 
 ### The settings file
 
@@ -200,6 +235,8 @@ window covers all of it except pinned apps, which you pin from the wheel with <k
   "Sensitivity": 1.0,
   "CheckForUpdates": true,
   "InstallUpdatesAutomatically": false,
+  "RunAsAdmin": false,
+  "FullscreenGames": true,
   "Pinned": [ { "Path": "C:\\Program Files\\Mozilla Firefox\\firefox.exe", "Name": "Firefox" } ]
 }
 ```
@@ -244,6 +281,7 @@ and [ab_glyph](https://github.com/alexheretic/ab-glyph), so both platforms share
 | **Windows:** never-focused topmost overlay per monitor, drawn with GDI and paced with `DwmFlush`. | `src/win/overlay.rs` |
 | **Windows:** virtual desktops (documented `IVirtualDesktopManager` plus Explorer's registry key for names and order). | `src/win/desktops.rs` |
 | **Windows:** tray icon, single instance, start with Windows, `PlaySound` from memory. | `src/win/mod.rs`, `src/win/tray.rs` |
+| **Windows:** "Run as administrator": a protected copy in Program Files and a scheduled task that starts it. | `src/win/admin.rs` |
 | **Linux:** passive X11 grab of Alt+Tab, then a keyboard and pointer grab while the wheel is open. | `src/linux/mod.rs` |
 | **Linux:** window list, icons, workspaces and activation through EWMH; RandR for monitors. | `src/linux/x11.rs` |
 | **Linux:** override-redirect overlay per monitor using MIT-SHM. | `src/linux/overlay.rs` |
@@ -252,8 +290,9 @@ and [ab_glyph](https://github.com/alexheretic/ab-glyph), so both platforms share
 ## Known limits
 
 * If the window you're in runs **as administrator**, Windows won't send its keystrokes to a normal app,
-  so the regular Alt+Tab shows instead. Run TabWheel as administrator if you want it everywhere.
-* Exclusive-fullscreen games can't be drawn over; borderless/windowed games are fine.
+  so the regular Alt+Tab shows instead. Turn on **Run as administrator** if you want the wheel everywhere.
+* Exclusive-fullscreen games can't be drawn over, so TabWheel minimizes them before showing the wheel (see
+  [Games and admin apps](#games-and-admin-apps)). Borderless and windowed games are fine as they are.
 * Ctrl+Alt+Del, the lock screen and UAC prompts are off limits to every app, so the wheel won't show there.
 * Some Store apps show a generic icon.
 * **Linux:** X11 sessions only (see [why not Wayland](#linux)). Fullscreen games that bypass the compositor or grab
