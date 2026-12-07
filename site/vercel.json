@@ -18,6 +18,7 @@
   ],
   "redirects": [
     { "source": "/download", "destination": "https://github.com/JoshuaSayo/tabwheel/releases/latest/download/TabWheel.exe", "permanent": false },
+    { "source": "/download/linux", "destination": "https://github.com/JoshuaSayo/tabwheel/releases/latest/download/TabWheel-linux-x86_64.tar.gz", "permanent": false },
     { "source": "/github", "destination": "https://github.com/JoshuaSayo/tabwheel", "permanent": false },
     { "source": "/kofi", "destination": "https://ko-fi.com/deuswa", "permanent": false }
   ]
