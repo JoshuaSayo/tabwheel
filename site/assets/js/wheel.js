@@ -40,6 +40,8 @@ export class Wheel {
     this.toast = null;
     this.toastTime = 0;
     this.onSelectionChanged = null;
+    this.needsDraw = true; // set whenever the picture changes; the caller clears it after drawing
+    this.cache = { key: '', under: null, over: null }; // pre-drawn static rings (see drawCached)
     this.setAccent(accent);
   }
 
@@ -67,9 +69,10 @@ export class Wheel {
     this.hover.fill(0);
     this.hlSnap = true;
     this.lastMouseSlot = -1;
+    this.needsDraw = true;
   }
 
-  changed() { if (this.onSelectionChanged) this.onSelectionChanged(this.selectedItem); }
+  changed() { this.needsDraw = true; if (this.onSelectionChanged) this.onSelectionChanged(this.selectedItem); }
 
   step(dir) {
     if (this.items.length === 0) return;
@@ -90,7 +93,7 @@ export class Wheel {
     this.changed();
   }
 
-  showToast(text) { this.toast = text; this.toastTime = 1.6; }
+  showToast(text) { this.toast = text; this.toastTime = 1.6; this.needsDraw = true; }
 
   /** Advance animations. dx/dy: cursor offset from the wheel centre in DIPs. */
   update(dt, dx, dy, deadzone = 26) {
@@ -112,21 +115,32 @@ export class Wheel {
       }
     }
 
+    // Same smoothing as the app. Values that have (almost) arrived snap, so an idle wheel stops redrawing.
+    let moving = this.openProgress < 1 || this.toast != null;
     const sel = this.selected < 0 ? -1 : this.selected - this.page * this.pageSize;
     const k = 1 - Math.exp(-dt * 22);
-    for (let i = 0; i < n && i < MAX_SLOTS; i++) this.hover[i] += ((i === sel ? 1 : 0) - this.hover[i]) * k;
+    for (let i = 0; i < n && i < MAX_SLOTS; i++) {
+      const goal = i === sel ? 1 : 0, d = goal - this.hover[i];
+      if (Math.abs(d) < 0.002) this.hover[i] = goal;
+      else { this.hover[i] += d * k; moving = true; }
+    }
 
     if (sel >= 0) {
       const target = sel * span;
-      if (this.hlSnap) { this.hlAngle = target; this.hlSnap = false; }
+      if (this.hlSnap) { this.hlAngle = target; this.hlSnap = false; moving = true; }
       else {
         const d = ((target - this.hlAngle + 540) % 360) - 180; // shortest way round
-        this.hlAngle += d * (1 - Math.exp(-dt * 30));
-        this.hlAngle = ((this.hlAngle % 360) + 360) % 360;
+        if (Math.abs(d) < 0.05) this.hlAngle = target;
+        else {
+          this.hlAngle += d * (1 - Math.exp(-dt * 30));
+          this.hlAngle = ((this.hlAngle % 360) + 360) % 360;
+          moving = true;
+        }
       }
     }
 
     if (this.toast != null && (this.toastTime -= dt) <= 0) this.toast = null;
+    if (moving) this.needsDraw = true;
   }
 
   /** Draw centred at (cx, cy) in canvas pixels; k = canvas pixels per DIP. */
@@ -140,23 +154,15 @@ export class Wheel {
     const sel = this.selected < 0 ? -1 : this.selected - page * this.pageSize;
     const A = this.accent;
 
+    const res = Math.round(Math.abs(ctx.getTransform().a) * k * 1000) / 1000; // device pixels per DIP at full size
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(k * scale, k * scale);
     ctx.globalAlpha = e;
 
-    // Drop shadow and base disc.
-    const sh = ctx.createRadialGradient(0, 0, 0, 0, 0, R + 70);
-    sh.addColorStop(0, 'rgba(0,0,0,0.565)');
-    sh.addColorStop(0.8, 'rgba(0,0,0,0.44)');
-    sh.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = sh;
-    ctx.beginPath(); ctx.arc(0, 0, R + 70, 0, Math.PI * 2); ctx.fill();
-
-    ctx.fillStyle = 'rgba(21,22,26,0.925)';
-    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-    ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    // The shadow, discs and separators never change while the wheel is open, so they're drawn once into
+    // two bitmaps (under and over the highlight) and blitted each frame.
+    this.drawCached(ctx, res, 'under');
 
     // Highlighted wedge: slides between slices and pops out past the rim.
     if (sel >= 0) {
@@ -180,18 +186,7 @@ export class Wheel {
       ctx.lineCap = 'butt';
     }
 
-    // Slice separators.
-    ctx.strokeStyle = 'rgba(255,255,255,0.118)';
-    ctx.lineWidth = 1;
-    for (let i = 0; i < n; i++) {
-      const a = i * span - span / 2;
-      const [x0, y0] = polar(r, a), [x1, y1] = polar(R, a);
-      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
-    }
-
-    ctx.fillStyle = 'rgba(14,15,18,0.957)';
-    ctx.strokeStyle = 'rgba(255,255,255,0.141)';
-    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    this.drawCached(ctx, res, 'over');
 
     // Icons + "n/total" labels.
     ctx.textAlign = 'center';
@@ -266,6 +261,50 @@ export class Wheel {
     }
 
     ctx.restore();
+  }
+
+  /** Blit one of the two static layers, re-rendering them if the slot count or resolution changed. */
+  drawCached(ctx, res, which) {
+    const R = this.radius, n = this.slots, ext = R + 72;
+    const key = n + ':' + res.toFixed(3);
+    if (this.cache.key !== key) {
+      this.cache = { key, under: this.renderStatic(res, ext, 'under'), over: this.renderStatic(res, ext, 'over') };
+    }
+    ctx.drawImage(this.cache[which], -ext, -ext, ext * 2, ext * 2);
+  }
+
+  renderStatic(res, ext, which) {
+    const R = this.radius, r = R * 0.42, n = this.slots, span = 360 / n;
+    const c = document.createElement('canvas');
+    c.width = c.height = Math.ceil(ext * 2 * res);
+    const g = c.getContext('2d');
+    g.setTransform(c.width / (ext * 2), 0, 0, c.width / (ext * 2), c.width / 2, c.width / 2);
+    if (which === 'under') {
+      // Drop shadow and base disc.
+      const sh = g.createRadialGradient(0, 0, 0, 0, 0, R + 70);
+      sh.addColorStop(0, 'rgba(0,0,0,0.565)');
+      sh.addColorStop(0.8, 'rgba(0,0,0,0.44)');
+      sh.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = sh;
+      g.beginPath(); g.arc(0, 0, R + 70, 0, Math.PI * 2); g.fill();
+      g.fillStyle = 'rgba(21,22,26,0.925)';
+      g.strokeStyle = 'rgba(255,255,255,0.22)';
+      g.lineWidth = 1;
+      g.beginPath(); g.arc(0, 0, R, 0, Math.PI * 2); g.fill(); g.stroke();
+    } else {
+      // Slice separators and the inner disc.
+      g.strokeStyle = 'rgba(255,255,255,0.118)';
+      g.lineWidth = 1;
+      for (let i = 0; i < n; i++) {
+        const a = i * span - span / 2;
+        const [x0, y0] = polar(r, a), [x1, y1] = polar(R, a);
+        g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+      }
+      g.fillStyle = 'rgba(14,15,18,0.957)';
+      g.strokeStyle = 'rgba(255,255,255,0.141)';
+      g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.fill(); g.stroke();
+    }
+    return c;
   }
 
   drawTabs(ctx, r) {

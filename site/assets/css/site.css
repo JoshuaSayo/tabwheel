@@ -88,7 +88,7 @@ kbd {
 .btn-kofi:hover { color: #fff; background: linear-gradient(180deg, #e04a45, #cc3a36); }
 
 /* ---------- nav ---------- */
-.nav { position: sticky; top: 0; z-index: 50; backdrop-filter: blur(14px) saturate(140%); -webkit-backdrop-filter: blur(14px) saturate(140%); background: rgba(7,8,11,.72); border-bottom: 1px solid var(--line); }
+.nav { position: sticky; top: 0; z-index: 50; background: rgba(7,8,11,.94); border-bottom: 1px solid var(--line); }
 .nav-in { display: flex; align-items: center; gap: 24px; height: 64px; }
 .brand { display: inline-flex; align-items: center; gap: 10px; color: #fff; text-decoration: none; font: 700 19px var(--display); letter-spacing: .02em; }
 .nav-links { display: flex; gap: 4px; list-style: none; margin: 0 0 0 12px; padding: 0; }
@@ -116,9 +116,7 @@ kbd {
     repeating-conic-gradient(from -22.5deg, rgba(255,255,255,.06) 0 .25deg, transparent .25deg 45deg),
     radial-gradient(circle, transparent 0 41.5%, rgba(255,255,255,.07) 41.6% 41.75%, transparent 41.9% 69.5%, rgba(255,255,255,.07) 69.6% 69.75%, transparent 69.9%);
   mask-image: radial-gradient(circle, #000 30%, transparent 70%);
-  animation: spin 120s linear infinite;
 }
-@keyframes spin { to { transform: translateX(-50%) rotate(360deg); } }
 .hero-copy { text-align: center; display: flex; flex-direction: column; align-items: center; }
 .eyebrow {
   display: inline-flex; align-items: center; gap: 10px; padding: 7px 14px 7px 12px; margin-bottom: 26px;
@@ -167,6 +165,11 @@ h1 { font-size: clamp(42px, 7.6vw, 92px); letter-spacing: -.02em; line-height: .
   outline-offset: 4px;
 }
 .screen.is-open { cursor: none; }
+.screen:fullscreen { aspect-ratio: auto; width: 100vw; height: 100vh; border-radius: 0; outline: none; }
+.screen:fullscreen .demo-hud { bottom: 72px; left: 24px; }
+.fs-exit { position: absolute; top: 14px; right: 14px; z-index: 7; display: none; min-height: 36px; padding: 0 14px; border-radius: 10px; border: 1px solid rgba(255,255,255,.18); background: rgba(10,12,18,.75); color: #fff; font: 600 13px var(--body); cursor: pointer; }
+.screen:fullscreen .fs-exit { display: inline-flex; align-items: center; }
+.screen.is-open .fs-exit { opacity: 0; }
 @media (max-width: 600px) {
   .screen { aspect-ratio: 4 / 5; }
   .monitor-top { font-size: 10.5px; letter-spacing: .03em; }
@@ -176,6 +179,10 @@ h1 { font-size: clamp(42px, 7.6vw, 92px); letter-spacing: -.02em; line-height: .
   position: absolute; left: 50%; top: 50%; width: 1280px; height: 800px; transform-origin: center;
   overflow: hidden; will-change: filter;
 }
+.screen.is-open .desk-viewport { filter: grayscale(1) blur(9px) brightness(.53); transition: filter .16s cubic-bezier(.33, 1, .68, 1); }
+.screen.lite.is-open .desk-viewport { filter: grayscale(1) brightness(.45); }
+/* Nothing moves under the frozen screen, so the blurred layer is drawn once. */
+.screen.is-open .desk-viewport *, .screen.is-open .desk-viewport *::before, .screen.is-open .desk-viewport *::after { animation-play-state: paused !important; }
 .desks { display: flex; width: 200%; height: 100%; transition: transform .42s cubic-bezier(.65, 0, .35, 1); }
 .desk { position: relative; width: 50%; height: 100%; overflow: hidden; }
 .desk-work {
@@ -195,7 +202,7 @@ h1 { font-size: clamp(42px, 7.6vw, 92px); letter-spacing: -.02em; line-height: .
 .taskbar {
   position: absolute; left: 0; right: 0; bottom: 0; height: 48px; z-index: 200;
   display: flex; align-items: center; justify-content: center; gap: 6px;
-  background: rgba(16,18,26,.82); backdrop-filter: blur(20px); border-top: 1px solid rgba(255,255,255,.08);
+  background: rgba(16,18,26,.93); border-top: 1px solid rgba(255,255,255,.08);
 }
 .taskbar-apps { display: flex; gap: 6px; }
 .taskbar-apps span, .tb-start { position: relative; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 8px; }
@@ -309,11 +316,12 @@ h1 { font-size: clamp(42px, 7.6vw, 92px); letter-spacing: -.02em; line-height: .
 .demo-how { display: flex; flex-direction: column; gap: 4px; }
 .demo-how b { color: var(--text); font-weight: 600; }
 .demo-note { max-width: 430px; color: var(--faint); font-size: 13px; }
-.sound-toggle {
+.sound-toggle, .fs-btn {
   display: inline-flex; align-items: center; gap: 6px; margin-left: 4px; min-height: 32px; padding: 4px 12px; border-radius: 999px;
   font: 600 12px var(--body); color: var(--text); background: rgba(255,255,255,.06); border: 1px solid var(--line-2); cursor: pointer;
 }
 .sound-toggle::before { content: '♪'; color: var(--accent); }
+.fs-btn::before { content: '⤢'; color: var(--accent); }
 .sound-toggle[aria-pressed='false']::before { color: var(--faint); }
 
 /* ---------- sections ---------- */
