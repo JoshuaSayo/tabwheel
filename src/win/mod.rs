@@ -92,6 +92,7 @@ pub fn run() {
     let settings = Settings::load();
     sounds::set_enabled(settings.sounds);
     sound::init();
+    refresh_startup_path();
 
     overlay::register_class();
     let hwnd = create_controller();
@@ -241,6 +242,21 @@ fn startup_enabled() -> bool {
     native::reg_get_string(RUN_KEY, RUN_VALUE).is_some()
 }
 
+fn startup_command() -> String {
+    format!("\"{}\"", native::exe_path())
+}
+
+/// If start-with-Windows is on but points at another copy (an older version, or this exe before it
+/// was moved), point it at this one, so logging in starts the version you're running.
+fn refresh_startup_path() {
+    if let Some(current) = native::reg_get_string(RUN_KEY, RUN_VALUE) {
+        let wanted = startup_command();
+        if !current.trim().eq_ignore_ascii_case(&wanted) {
+            native::reg_set_string(RUN_KEY, RUN_VALUE, &wanted);
+        }
+    }
+}
+
 /// The tray menu runs a modal loop, so the app state isn't borrowed while it's open.
 fn tray_menu() {
     let Some((enabled, sounds_on)) = with_app(|a| (hook::ENABLED.load(Ordering::SeqCst), a.session.settings.sounds)) else { return };
@@ -258,7 +274,7 @@ fn tray_menu() {
             if startup_enabled() {
                 native::reg_delete(RUN_KEY, RUN_VALUE);
             } else {
-                native::reg_set_string(RUN_KEY, RUN_VALUE, &format!("\"{}\"", native::exe_path()));
+                native::reg_set_string(RUN_KEY, RUN_VALUE, &startup_command());
             }
         }
         tray::ID_SETTINGS => {
