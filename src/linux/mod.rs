@@ -408,11 +408,9 @@ impl App {
                     let _ = self.grab_alt_tab();
                 }
             }
-            Event::Error(e) => {
-                // Windows vanish between listing and asking about them; that's normal.
-                if e.error_kind != ErrorKind::Window && e.error_kind != ErrorKind::Match {
-                    settings::log_error(&format!("X error: {e:?}"));
-                }
+            // Windows vanish between listing and asking about them; that's normal.
+            Event::Error(e) if e.error_kind != ErrorKind::Window && e.error_kind != ErrorKind::Match => {
+                settings::log_error(&format!("X error: {e:?}"));
             }
             _ => {}
         }

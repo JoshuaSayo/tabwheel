@@ -141,7 +141,7 @@ impl WindowList {
             }
 
             let name = match &exe {
-                Some(e) => self.app_name(e, &title),
+                Some(e) => self.app_name(e),
                 None => title.clone(),
             };
             let icon = exe.as_deref().and_then(|e| self.icon(e));
@@ -158,14 +158,14 @@ impl WindowList {
         result
     }
 
-    fn app_name(&mut self, exe: &str, fallback: &str) -> String {
+    fn app_name(&mut self, exe: &str) -> String {
         let key = exe.to_lowercase();
         if let Some(n) = self.names.get(&key) {
             return n.clone();
         }
         let mut name = version_string(exe, "FileDescription")
             .or_else(|| version_string(exe, "ProductName"))
-            .unwrap_or_else(|| if fallback.is_empty() { file_stem(exe) } else { file_stem(exe) });
+            .unwrap_or_else(|| file_stem(exe));
         if name.chars().count() > 28 {
             name = file_stem(exe);
         }

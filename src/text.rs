@@ -132,6 +132,7 @@ impl Fonts {
     }
 
     /// Draw one line with its top-left at (x, y), in pixmap pixels.
+    #[allow(clippy::too_many_arguments)]
     pub fn draw(&mut self, pm: &mut Pixmap, w: Weight, px: f32, s: &str, x: f32, y: f32, color: Rgba) {
         if color.a <= 0.0 || px < 1.0 {
             return;
