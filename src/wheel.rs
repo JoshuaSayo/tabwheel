@@ -600,3 +600,44 @@ mod tests {
         assert_eq!(w.selected, 2);
     }
 }
+
+#[cfg(test)]
+mod preview {
+    use super::*;
+
+    /// `cargo test render_preview -- --ignored` writes target/wheel-preview.png.
+    #[test]
+    #[ignore]
+    fn render_preview() {
+        let mut fonts = Fonts::load();
+        let mut w = Wheel::new(250.0, (0x4F, 0xA3, 0xFF));
+        let names = ["Firefox", "Terminal", "Files", "Visual Studio Code", "Spotify", "Discord"];
+        let items = names
+            .iter()
+            .enumerate()
+            .map(|(i, n)| WheelItem {
+                win: i as u64 + 1,
+                exe: Some(n.to_string()),
+                name: n.to_string(),
+                subtitle: format!("{n} - a fairly long window title that needs trimming"),
+                icon: None,
+                desktop: 0,
+                screen: i % 2 + 1,
+            })
+            .collect();
+        w.tab_names = vec!["Main".into(), "Games".into(), "Pinned".into()];
+        w.show_screen_badges = true;
+        w.reset(items, 1);
+        for _ in 0..40 {
+            w.update(1.0 / 60.0, 60.0, 30.0, 26.0);
+        }
+        let dpi = 1.5;
+        let s = w.canvas_size(dpi);
+        let mut pm = Pixmap::new(s, s).unwrap();
+        w.render(&mut pm, &mut fonts, dpi);
+        let mut bg = Pixmap::new(s, s).unwrap();
+        bg.fill(tiny_skia::Color::from_rgba8(60, 64, 70, 255));
+        bg.draw_pixmap(0, 0, pm.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+        bg.save_png(concat!(env!("CARGO_MANIFEST_DIR"), "/target/wheel-preview.png")).unwrap();
+    }
+}
