@@ -11,6 +11,10 @@ pub enum TrayCmd {
     SetSounds(bool),
     SetAutostart(bool),
     OpenSettings,
+    /// Open settings at the Updates section.
+    ShowUpdate,
+    /// "Update now" on the update notification.
+    InstallUpdate,
     Exit,
 }
 
@@ -18,6 +22,8 @@ pub struct Tray {
     pub enabled: bool,
     pub sounds: bool,
     pub autostart: bool,
+    /// A newer version that's available.
+    pub update: Option<String>,
     tx: Sender<TrayCmd>,
     wake: UnixStream,
 }
@@ -53,10 +59,14 @@ impl ksni::Tray for Tray {
             })
             .collect()
     }
+    /// Left click on the icon.
+    fn activate(&mut self, _x: i32, _y: i32) {
+        self.send(TrayCmd::OpenSettings);
+    }
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
         use ksni::menu::*;
-        vec![
-            StandardItem { label: "TabWheel".into(), enabled: false, ..Default::default() }.into(),
+        let mut items: Vec<ksni::MenuItem<Self>> = vec![
+            StandardItem { label: "Settings…".into(), activate: Box::new(|t: &mut Self| t.send(TrayCmd::OpenSettings)), ..Default::default() }.into(),
             MenuItem::Separator,
             CheckmarkItem {
                 label: "Replace Alt+Tab".into(),
@@ -91,15 +101,20 @@ impl ksni::Tray for Tray {
                 ..Default::default()
             }
             .into(),
-            StandardItem { label: "Open settings file".into(), activate: Box::new(|t: &mut Self| t.send(TrayCmd::OpenSettings)), ..Default::default() }.into(),
             MenuItem::Separator,
-            StandardItem { label: "Exit".into(), activate: Box::new(|t: &mut Self| t.send(TrayCmd::Exit)), ..Default::default() }.into(),
-        ]
+        ];
+        if let Some(v) = &self.update {
+            items.push(
+                StandardItem { label: format!("Update to {v}…"), activate: Box::new(|t: &mut Self| t.send(TrayCmd::ShowUpdate)), ..Default::default() }.into(),
+            );
+        }
+        items.push(StandardItem { label: "Exit".into(), activate: Box::new(|t: &mut Self| t.send(TrayCmd::Exit)), ..Default::default() }.into());
+        items
     }
 }
 
 /// Start the tray. Returns false if no tray host is available.
 pub fn spawn(enabled: bool, sounds: bool, autostart: bool, tx: Sender<TrayCmd>, wake: UnixStream) -> Option<ksni::blocking::Handle<Tray>> {
     use ksni::blocking::TrayMethods;
-    Tray { enabled, sounds, autostart, tx, wake }.spawn().map_err(|e| crate::settings::log_error(&format!("no tray icon: {e}"))).ok()
+    Tray { enabled, sounds, autostart, update: None, tx, wake }.spawn().map_err(|e| crate::settings::log_error(&format!("no tray icon: {e}"))).ok()
 }

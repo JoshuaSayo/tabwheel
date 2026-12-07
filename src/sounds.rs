@@ -3,11 +3,23 @@
 //! Windows plays them from memory with winmm's `PlaySound`; Linux mixes them into a small
 //! ALSA output stream (see `linux::audio`).
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 pub const RATE: u32 = 44_100;
 
 static ENABLED: AtomicBool = AtomicBool::new(true);
+/// 0-100.
+static VOLUME: AtomicU32 = AtomicU32::new(100);
+
+/// Volume as a percentage (0-100).
+pub fn set_volume(percent: u32) {
+    VOLUME.store(percent.min(100), Ordering::Relaxed);
+}
+
+/// Volume as a gain, 0..=1.
+pub fn volume() -> f32 {
+    VOLUME.load(Ordering::Relaxed) as f32 / 100.0
+}
 
 pub fn set_enabled(on: bool) {
     ENABLED.store(on, Ordering::Relaxed);
@@ -25,7 +37,7 @@ pub enum Sound {
 }
 
 pub fn play(s: Sound) {
-    if !enabled() {
+    if !enabled() || VOLUME.load(Ordering::Relaxed) == 0 {
         return;
     }
     #[cfg(windows)]

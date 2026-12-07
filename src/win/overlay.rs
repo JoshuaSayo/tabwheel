@@ -205,12 +205,12 @@ impl Overlay {
     }
 
     /// Build the blurred copy. Separate from capture so every monitor is grabbed first.
-    pub fn prepare(&mut self, dpi: f32, with_wheel: bool) {
+    pub fn prepare(&mut self, dpi: f32, with_wheel: bool, style: crate::settings::Background) {
         if self.sharp.is_empty() {
             return;
         }
         let shot = gfx::Frame { w: self.bounds.w as usize, h: self.bounds.h as usize, px: std::mem::take(&mut self.sharp) };
-        self.frosted = gfx::frosted(&shot, dpi).px;
+        self.frosted = gfx::frosted(&shot, dpi, style).px;
         self.sharp = shot.px;
         if with_wheel {
             self.bg = self.sharp.clone();

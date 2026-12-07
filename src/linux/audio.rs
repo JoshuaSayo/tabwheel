@@ -47,6 +47,7 @@ fn resample(src: &[f32], rate: u32) -> Vec<f32> {
 
 fn fill<T: cpal::SizedSample + cpal::FromSample<f32>>(out: &mut [T], channels: usize, mixer: &Mixer) {
     let mut voices = mixer.lock().unwrap_or_else(|e| e.into_inner());
+    let gain = crate::sounds::volume();
     for frame in out.chunks_mut(channels.max(1)) {
         let mut v = 0.0f32;
         for voice in voices.iter_mut() {
@@ -55,7 +56,7 @@ fn fill<T: cpal::SizedSample + cpal::FromSample<f32>>(out: &mut [T], channels: u
                 voice.pos += 1;
             }
         }
-        let s = T::from_sample(v.clamp(-1.0, 1.0));
+        let s = T::from_sample((v * gain).clamp(-1.0, 1.0));
         for o in frame.iter_mut() {
             *o = s;
         }

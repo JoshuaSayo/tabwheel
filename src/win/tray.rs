@@ -14,6 +14,10 @@ pub const ID_SOUNDS: usize = 2;
 pub const ID_STARTUP: usize = 3;
 pub const ID_SETTINGS: usize = 4;
 pub const ID_EXIT: usize = 5;
+pub const ID_UPDATE: usize = 6;
+
+/// Sent to the tray callback when the user clicks a balloon notification.
+pub const NIN_BALLOONUSERCLICK: u32 = WM_USER + 5;
 
 fn copy_into(dst: &mut [u16], s: &str) {
     let w: Vec<u16> = s.encode_utf16().take(dst.len() - 1).collect();
@@ -39,20 +43,24 @@ impl Tray {
         nid
     }
 
-    /// Add the icon (again, after Explorer restarts). `balloon` shows the "TabWheel is running" tip.
-    pub fn add(&self, balloon: bool) {
+    /// Add the icon (again, after Explorer restarts).
+    pub fn add(&self) {
         let mut nid = self.data();
         nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
         nid.uCallbackMessage = WM_TRAY;
         nid.hIcon = self.icon;
         copy_into(&mut nid.szTip, "TabWheel (Alt+Tab weapon wheel)");
-        if balloon {
-            nid.uFlags |= NIF_INFO;
-            copy_into(&mut nid.szInfoTitle, "TabWheel is running");
-            copy_into(&mut nid.szInfo, "Hold Alt and press Tab to open the wheel.");
-            nid.dwInfoFlags = NIIF_NONE;
-        }
         unsafe { Shell_NotifyIconW(NIM_ADD, &nid) };
+    }
+
+    /// Show a notification from the tray icon. Clicking it sends NIN_BALLOONUSERCLICK.
+    pub fn balloon(&self, title: &str, text: &str) {
+        let mut nid = self.data();
+        nid.uFlags = NIF_INFO;
+        copy_into(&mut nid.szInfoTitle, title);
+        copy_into(&mut nid.szInfo, text);
+        nid.dwInfoFlags = NIIF_NONE;
+        unsafe { Shell_NotifyIconW(NIM_MODIFY, &nid) };
     }
 
     pub fn remove(&self) {
@@ -63,7 +71,7 @@ impl Tray {
 }
 
 /// Show the menu at the cursor and return the chosen item id (0 = none).
-pub fn show_menu(hwnd: HWND, enabled: bool, sounds: bool, startup: bool) -> usize {
+pub fn show_menu(hwnd: HWND, enabled: bool, sounds: bool, startup: bool, update: Option<&str>) -> usize {
         unsafe {
             let m = CreatePopupMenu();
             let add = |flags: u32, id: usize, text: &str| {
@@ -71,13 +79,16 @@ pub fn show_menu(hwnd: HWND, enabled: bool, sounds: bool, startup: bool) -> usiz
                 AppendMenuW(m, flags, id, t.as_ptr());
             };
             let check = |on: bool| if on { MF_CHECKED } else { MF_UNCHECKED };
-            add(MF_STRING | MF_GRAYED, 0, "TabWheel");
+            add(MF_STRING, ID_SETTINGS, "Settings…");
+            SetMenuDefaultItem(m, ID_SETTINGS as u32, 0);
             AppendMenuW(m, MF_SEPARATOR, 0, std::ptr::null());
             add(MF_STRING | check(enabled), ID_ENABLED, "Replace Alt+Tab");
             add(MF_STRING | check(sounds), ID_SOUNDS, "Click sounds");
             add(MF_STRING | check(startup), ID_STARTUP, "Start with Windows");
-            add(MF_STRING, ID_SETTINGS, "Open settings file");
             AppendMenuW(m, MF_SEPARATOR, 0, std::ptr::null());
+            if let Some(v) = update {
+                add(MF_STRING, ID_UPDATE, &format!("Update to {v}…"));
+            }
             add(MF_STRING, ID_EXIT, "Exit");
 
             let mut p = POINT { x: 0, y: 0 };
