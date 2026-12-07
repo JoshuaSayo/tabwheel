@@ -45,19 +45,33 @@ const CONTENT = {
   stream: `<div class="m-stream"><div class="m-play"></div><div class="m-prog"><i></i></div></div>`,
 };
 
-function loadIcons() {
+// Drawing an SVG into a canvas re-rasterizes it every time, so each icon is drawn once into a small
+// bitmap at the size the wheel needs, and the wheel draws those bitmaps.
+function loadIcons(onReady) {
   const out = {};
   for (const key of Object.keys(ICONS)) {
     const img = new Image();
-    img.decoding = 'async';
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    canvas.complete = false; // the wheel draws a letter placeholder until the bitmap is ready
+    const icon = { img, canvas, px: 0, want: 64 };
+    img.onload = () => { rasterIcon(icon); onReady(); };
     img.src = iconUrl(key);
-    out[key] = img;
+    out[key] = icon;
   }
   return out;
 }
+function rasterIcon(icon) {
+  if (!icon.img.complete || !icon.img.naturalWidth || icon.px === icon.want) return;
+  const c = icon.canvas;
+  c.width = c.height = icon.want;
+  c.getContext('2d').drawImage(icon.img, 0, 0, icon.want, icon.want);
+  c.complete = true;
+  icon.px = icon.want;
+}
 
 export function initDemo(root, { sounds, live, reducedMotion = false } = {}) {
-  const icons = loadIcons();
+  const icons = loadIcons(() => invalidate());
   const viewport = root.querySelector('.desk-viewport');
   const desks = root.querySelector('.desks');
   const canvas = root.querySelector('.wheel-canvas');
@@ -90,7 +104,7 @@ export function initDemo(root, { sounds, live, reducedMotion = false } = {}) {
 
   const wheel = new Wheel({ accent: '#4FA3FF' });
   const tabNames = () => [...DESKTOPS, 'Pinned'];
-  const itemFor = (key) => ({ key, name: APPS[key].name, subtitle: APPS[key].title, icon: icons[key] });
+  const itemFor = (key) => ({ key, name: APPS[key].name, subtitle: APPS[key].title, icon: icons[key].canvas });
   const itemsFor = (tab) => (tab < DESKTOPS.length
     ? state.mru.filter((k) => APPS[k].desk === tab)
     : state.pinned).map(itemFor);
@@ -117,20 +131,26 @@ export function initDemo(root, { sounds, live, reducedMotion = false } = {}) {
   }
 
   // ---------- canvas sizing ----------
-  let W = 0, H = 0, dpr = 1, k = 1;
+  let W = 0, H = 0, S = 0, dpr = 1, k = 1;
   function resize() {
     const r = root.getBoundingClientRect();
     W = r.width; H = r.height;
     dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = Math.round(W * dpr);
-    canvas.height = Math.round(H * dpr);
     // Fit the 1280x800 desktop over the screen (cover).
     const s = Math.max(W / 1280, H / 800);
     viewport.style.transform = `translate(-50%, -50%) scale(${s})`;
-    // The real wheel is 250 DIPs on a ~1080px screen. Slightly larger here so text stays legible.
-    const R = Math.min(W, H) * (W < 600 ? 0.43 : 0.29);
+    // The real wheel is 250 DIPs on a ~1080px screen. In the small preview it's a bit larger so text stays
+    // legible; in full screen it's the real size.
+    const full = document.fullscreenElement === root;
+    const R = full ? Math.min(250, Math.min(W, H) * 0.4) : Math.min(W, H) * (W < 600 ? 0.43 : 0.29);
     k = R / 250;
-    if (!running) draw();
+    // The canvas only covers the wheel and its shadow (plus room for the open bounce), not the whole screen.
+    S = Math.ceil((250 + 74) * 2 * 1.03 * k);
+    canvas.style.cssText = `inset:auto;left:${Math.round((W - S) / 2)}px;top:${Math.round((H - S) / 2)}px;width:${S}px;height:${S}px`;
+    canvas.width = canvas.height = Math.round(S * dpr);
+    const px = Math.ceil(50 * k * dpr); // largest icon is 50 DIPs (38 + hover pop)
+    for (const icon of Object.values(icons)) { icon.want = px; rasterIcon(icon); }
+    invalidate();
   }
   new ResizeObserver(resize).observe(root);
 
@@ -159,6 +179,7 @@ export function initDemo(root, { sounds, live, reducedMotion = false } = {}) {
     wheel.reset(items, items.length > 1 ? (reverse ? items.length - 1 : 1) : 0);
     wheel.emptyText = '';
     state.v.x = 0; state.v.y = 0;
+    perf.n = 0; perf.sum = 0; perf.skip = 0.25;
     root.classList.add('is-open');
     sounds.open();
     const s = wheel.selectedItem;
@@ -168,8 +189,8 @@ export function initDemo(root, { sounds, live, reducedMotion = false } = {}) {
 
   function closeWheel() {
     state.open = false;
+    kbOpen = false;
     root.classList.remove('is-open');
-    viewport.style.filter = '';
     draw();
   }
 
@@ -202,6 +223,7 @@ export function initDemo(root, { sounds, live, reducedMotion = false } = {}) {
     const items = itemsFor(state.tab);
     wheel.emptyText = 'Nothing pinned yet. Select an app and press P to pin it.';
     wheel.setItems(items, 0);
+    invalidate();
     sounds.tick();
     announce(`${tabNames()[state.tab]} tab.` + (wheel.selectedItem ? ` ${wheel.selectedItem.name}.` : ''));
   }
@@ -221,7 +243,11 @@ export function initDemo(root, { sounds, live, reducedMotion = false } = {}) {
   }
 
   // ---------- frame loop ----------
-  let running = false, last = 0, visible = true;
+  // Input and animation update every frame; the canvas is only redrawn when the picture changes.
+  let running = false, last = 0, visible = true, dirty = true;
+  // If the blurred backdrop can't keep up on this machine, fall back to gray + dim without the blur.
+  const perf = { n: 0, sum: 0, skip: 0 };
+  function invalidate() { dirty = true; if (state.open) start(); }
   function start() {
     if (running || !visible) return;
     running = true;
@@ -234,21 +260,23 @@ export function initDemo(root, { sounds, live, reducedMotion = false } = {}) {
     if (attract.on) attract.step(dt);
     if (state.open) {
       wheel.update(dt, state.v.x, state.v.y, DEAD_ZONE);
-      const p = wheel.openEase;
-      viewport.style.filter = p >= 1
-        ? 'grayscale(1) blur(9px) brightness(.53)'
-        : `grayscale(${p}) blur(${(p * 9).toFixed(2)}px) brightness(${(1 - 0.47 * p).toFixed(3)})`;
+      if (wheel.needsDraw || dirty) draw();
+      if (perf.n < 40 && (perf.skip -= dt) < 0) {
+        perf.sum += dt; perf.n++;
+        if (perf.n === 40 && perf.sum / perf.n > 1 / 35) root.classList.add('lite');
+      }
     }
-    draw();
     if (state.open || attract.on) requestAnimationFrame(frame);
     else running = false;
   }
   function draw() {
+    dirty = false;
+    wheel.needsDraw = false;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     if (!state.open) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    wheel.draw(ctx, Math.round(W / 2), Math.round(H / 2), k);
+    wheel.draw(ctx, Math.round(W / 2) - Math.round((W - S) / 2), Math.round(H / 2) - Math.round((H - S) / 2), k);
   }
 
   function nudge(dx, dy) {
@@ -336,7 +364,9 @@ export function initDemo(root, { sounds, live, reducedMotion = false } = {}) {
 
   // ---------- pointer input ----------
   let ptr = null; // { id, x, y, t, type, opened, timer }
+  let kbOpen = false, hoverPt = null; // wheel opened with Space: plain mouse movement steers it, like the app
   root.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button')) return;
     if (e.button === 2) { if (state.open) { cancel(); e.preventDefault(); } return; }
     if (e.button !== 0 || ptr) return;
     userActive();
@@ -352,6 +382,11 @@ export function initDemo(root, { sounds, live, reducedMotion = false } = {}) {
     }
   });
   root.addEventListener('pointermove', (e) => {
+    if (!ptr && e.pointerType === 'mouse') {
+      if (kbOpen && state.open && hoverPt) nudge((e.clientX - hoverPt.x) / k, (e.clientY - hoverPt.y) / k);
+      hoverPt = { x: e.clientX, y: e.clientY };
+      return;
+    }
     if (!ptr || e.pointerId !== ptr.id) return;
     const dx = e.clientX - ptr.x, dy = e.clientY - ptr.y;
     if (!ptr.opened) {
@@ -370,6 +405,7 @@ export function initDemo(root, { sounds, live, reducedMotion = false } = {}) {
     else if (ok && quick && e.pointerType === 'touch') { openWheel(); commit(); } // quick tap = jump to the previous window
   };
   root.addEventListener('pointerup', (e) => end(e, true));
+  root.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') hoverPt = null; });
   root.addEventListener('pointercancel', (e) => end(e, false));
   root.addEventListener('contextmenu', (e) => e.preventDefault());
   root.addEventListener('touchmove', (e) => { if (state.open) e.preventDefault(); }, { passive: false });
@@ -379,7 +415,7 @@ export function initDemo(root, { sounds, live, reducedMotion = false } = {}) {
   root.addEventListener('keydown', (e) => {
     if (e.key === ' ' || e.code === 'Space') {
       e.preventDefault();
-      if (!e.repeat) { userActive(); hudKey('alt', true); openWheel(e.shiftKey); }
+      if (!e.repeat && !state.open) { userActive(); hudKey('alt', true); openWheel(e.shiftKey); kbOpen = true; }
       return;
     }
     if (!state.open) return;
@@ -391,7 +427,7 @@ export function initDemo(root, { sounds, live, reducedMotion = false } = {}) {
       q: () => { hudTap('q'); switchTab(-1); }, e: () => { hudTap('e'); switchTab(1); },
       p: () => togglePin(), enter: () => { hudKey('alt', false); commit(); }, escape: () => { hudKey('alt', false); cancel(); },
     };
-    if (map[key]) { e.preventDefault(); userActive(); map[key](); }
+    if (map[key]) { e.preventDefault(); userActive(); map[key](); invalidate(); }
   });
   root.addEventListener('keyup', (e) => {
     if (e.key === ' ' || e.code === 'Space') { e.preventDefault(); hudKey('alt', false); commit(); }
@@ -407,6 +443,19 @@ export function initDemo(root, { sounds, live, reducedMotion = false } = {}) {
     else { attract.stop(); modeLabel.textContent = 'Press and hold to try it'; }
   }, { threshold: 0.35 }).observe(root);
   document.addEventListener('visibilitychange', () => { if (document.hidden) attract.stop(); });
+
+  // ---------- full screen: the wheel at its real size over the whole screen ----------
+  const wrap = root.closest('.demo-wrap') || document;
+  const fsBtn = wrap.querySelector('[data-fullscreen]');
+  if (fsBtn && document.fullscreenEnabled && root.requestFullscreen) {
+    fsBtn.hidden = false;
+    fsBtn.addEventListener('click', () => {
+      userActive();
+      root.requestFullscreen({ navigationUI: 'hide' }).then(() => root.focus({ preventScroll: true })).catch(() => {});
+    });
+    root.querySelector('[data-fullscreen-exit]')?.addEventListener('click', () => document.exitFullscreen().catch(() => {}));
+    document.addEventListener('fullscreenchange', () => { if (state.open) cancel(); resize(); });
+  }
 
   modeLabel.textContent = reducedMotion ? 'Press and hold to try it' : modeLabel.textContent;
   resize();
