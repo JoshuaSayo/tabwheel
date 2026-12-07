@@ -32,6 +32,10 @@ fetch('https://api.github.com/repos/JoshuaSayo/tabwheel/releases/latest', { head
     if (exe) {
       document.querySelectorAll('[data-release-size]').forEach((el) => { el.textContent = `${fmtSize(exe.size)} · Windows 10 & 11, 64-bit`; });
     }
+    const linux = (rel.assets || []).find((a) => /linux.*\.tar\.gz$/i.test(a.name));
+    if (linux) {
+      document.querySelectorAll('[data-release-size-linux]').forEach((el) => { el.textContent = `Linux: ${fmtSize(linux.size)} · 64-bit, X11 sessions`; });
+    }
   })
   .catch(() => { /* offline or rate-limited: keep the static text */ });
 

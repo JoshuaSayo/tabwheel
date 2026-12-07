@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TabWheel · Alt+Tab, but it's a weapon wheel</title>
-  <meta name="description" content="TabWheel is a free Windows 10 and 11 app that turns Alt+Tab into a game-style radial wheel. Hold Alt, tap Tab, flick toward an app, let go. One file, no installer, never goes online.">
+  <meta name="description" content="TabWheel is a free Windows 10 and 11 app that turns Alt+Tab into a game-style radial wheel. Hold Alt, tap Tab, flick toward an app, let go. One file, no installer, a live-preview settings window, and updates that ask first.">
   <meta name="theme-color" content="#07080b">
   <link rel="canonical" href="https://tabwheel.vercel.app/">
   <link rel="icon" href="/assets/img/favicon.svg" type="image/svg+xml">
@@ -25,8 +25,8 @@
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
     "name": "TabWheel",
-    "description": "A game-style radial weapon wheel that replaces Alt+Tab on Windows 10 and 11.",
-    "operatingSystem": "Windows 10, Windows 11",
+    "description": "A game-style radial weapon wheel that replaces Alt+Tab on Windows 10 and 11 and Linux (X11).",
+    "operatingSystem": "Windows 10, Windows 11, Linux (X11)",
     "applicationCategory": "UtilitiesApplication",
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
     "downloadUrl": "https://github.com/JoshuaSayo/tabwheel/releases/latest/download/TabWheel.exe",
@@ -66,7 +66,7 @@
     <section class="hero">
       <div class="hero-bg" aria-hidden="true"><div class="hero-rings"></div></div>
       <div class="wrap hero-copy">
-        <p class="eyebrow"><span class="dot"></span>Free for Windows 10 &amp; 11<span class="sep">/</span><span data-release-version>Latest release</span></p>
+        <p class="eyebrow"><span class="dot"></span>Free for Windows 10 &amp; 11 and Linux<span class="sep">/</span><span data-release-version>Latest release</span></p>
         <h1>Alt+Tab,<br><span class="h1-accent">but it's a weapon wheel.</span></h1>
         <p class="lede">Hold <kbd>Alt</kbd>, tap <kbd>Tab</kbd>, flick toward the app you want, let go. TabWheel swaps the flat Windows switcher for a radial wheel that freezes your screen, blurs it, and clicks into place like a game&nbsp;HUD.</p>
         <div class="cta-row">
@@ -77,6 +77,7 @@
           <a class="btn btn-ghost btn-lg" href="#demo">Try it in your browser</a>
         </div>
         <p class="cta-meta"><span>Free</span><span>One .exe, no installer</span><span data-release-size>Windows 10 &amp; 11, 64-bit</span></p>
+        <p class="dl-alt">On Linux? <a href="https://github.com/JoshuaSayo/tabwheel/releases/latest/download/TabWheel-linux-x86_64.tar.gz">Download for Linux</a> (X11 desktops)</p>
         <p class="phone-note">On your phone? TabWheel runs on Windows PCs. <button type="button" data-share>Send this page to my PC</button></p>
       </div>
 
@@ -265,11 +266,11 @@
         <div class="trust-grid">
           <article class="trust-card">
             <h3>One file, nothing installed</h3>
-            <p><code>TabWheel.exe</code> runs as is. No installer, no admin rights, no drivers. Exit it from the tray and delete the file to remove it.</p>
+            <p><code>TabWheel.exe</code> runs as is. No installer, no admin rights, no drivers. The first run opens a quick setup window, and you can come back to it from the tray icon.</p>
           </article>
           <article class="trust-card">
-            <h3>Never goes online</h3>
-            <p>No telemetry, no accounts, no update checks. The app contains no networking code at all, and you can read every line of it.</p>
+            <h3>No tracking, updates that ask</h3>
+            <p>No telemetry, no accounts. The only thing it ever fetches is the latest release from GitHub, once a day, and it asks before installing unless you tell it not to. Turn update checks off and it never goes online.</p>
           </article>
           <article class="trust-card">
             <h3>Built by GitHub, from public code</h3>
@@ -296,13 +297,18 @@
               <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M11 3h2v9.6l3.3-3.3 1.4 1.4L12 16.4l-5.7-5.7 1.4-1.4 3.3 3.3V3Zm-7 15h16v2H4v-2Z"/></svg>
               Download TabWheel.exe
             </a>
-            <p class="dl-alt"><a href="https://github.com/JoshuaSayo/tabwheel/releases">All releases and notes</a> · <a href="https://github.com/JoshuaSayo/tabwheel#build-and-run">Build it from source</a></p>
+            <a class="btn btn-ghost btn-lg" href="https://github.com/JoshuaSayo/tabwheel/releases/latest/download/TabWheel-linux-x86_64.tar.gz">
+              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M11 3h2v9.6l3.3-3.3 1.4 1.4L12 16.4l-5.7-5.7 1.4-1.4 3.3 3.3V3Zm-7 15h16v2H4v-2Z"/></svg>
+              Linux (X11)
+            </a>
+            <p class="dl-alt"><span data-release-size-linux>Linux: 64-bit, X11 sessions</span> · <a href="https://github.com/JoshuaSayo/tabwheel#linux">Linux setup</a></p>
+            <p class="dl-alt"><a href="https://github.com/JoshuaSayo/tabwheel/releases">All releases and notes</a> · <a href="https://github.com/JoshuaSayo/tabwheel#build-from-source">Build it from source</a></p>
           </div>
           <ol class="dl-steps">
             <li><b>Download</b> <code>TabWheel.exe</code> and put it anywhere you like.</li>
             <li><b>Run it.</b> If Windows shows a blue box, click <b>More info</b> → <b>Run anyway</b>.</li>
             <li><b>Hold <kbd>Alt</kbd>, tap <kbd>Tab</kbd>.</b> That's it. A wheel icon sits in your tray.</li>
-            <li class="dl-tip">Tip: right-click the tray icon and choose <b>Start with Windows</b>.</li>
+            <li class="dl-tip">Tip: the first run asks whether to start with Windows. Click the tray icon to change it later.</li>
           </ol>
         </div>
         <div class="dl-toast" role="status" data-dl-toast hidden>
@@ -347,7 +353,7 @@
           </details>
           <details>
             <summary>Is it safe? Why does Windows warn me?</summary>
-            <p>SmartScreen warns about any new app that isn't code-signed, which costs indie developers hundreds a year. TabWheel is built by GitHub Actions from the public source, doesn't need admin rights and never connects to the internet. Click <b>More info</b> → <b>Run anyway</b> to start it.</p>
+            <p>SmartScreen warns about any new app that isn't code-signed, which costs indie developers hundreds a year. TabWheel is built by GitHub Actions from the public source, doesn't need admin rights, and only goes online to look for its own updates on GitHub. Click <b>More info</b> → <b>Run anyway</b> to start it.</p>
           </details>
           <details>
             <summary>Does it work in games?</summary>
@@ -358,16 +364,25 @@
             <p>When the window you're in runs as administrator, Windows doesn't pass its keystrokes to normal apps. Run TabWheel as administrator if you want the wheel there too. The lock screen, Ctrl+Alt+Del and UAC prompts are off limits to every app.</p>
           </details>
           <details>
-            <summary>How do I change the colour or size?</summary>
-            <p>Right-click the tray icon and choose <b>Open settings file</b>. Change <code>Accent</code> (for example <code>"#FF5E5B"</code>) or <code>Radius</code>, save, and restart TabWheel.</p>
+            <summary>Can I change how it looks and moves?</summary>
+            <p>Yes. Click the tray icon to open the settings: pick the highlight colour, wheel size, backdrop (gray blur, colour blur, dim or none), animation (pop, fade, zoom, spin or none) and its speed, flick sensitivity and click volume. A live preview shows every change as you make it.</p>
+          </details>
+          <details>
+            <summary>How does it update?</summary>
+            <p>Once a day it checks GitHub for a new release. When there is one, a notification asks if you want it; click it and choose <b>Update now</b>. Tick <b>Install updates automatically</b> in the settings to skip the question, or turn <b>Check for updates</b> off to stop checking. Downloads are checked against GitHub's SHA-256 checksum before anything is replaced.</p>
           </details>
           <details>
             <summary>How do I uninstall it?</summary>
-            <p>Turn off <b>Start with Windows</b> in the tray menu, choose <b>Exit</b>, and delete <code>TabWheel.exe</code>. To remove your settings too, delete the <code>%AppData%\TabWheel</code> folder.</p>
+            <p>Turn off <b>Start with Windows</b> in the settings, right-click the tray icon, choose <b>Exit</b>, and delete <code>TabWheel.exe</code>. To remove your settings too, delete the <code>%AppData%\TabWheel</code> folder.</p>
           </details>
           <details>
             <summary>Which versions of Windows does it support?</summary>
-            <p>Windows 10 and 11, 64-bit. It's a single self-contained file, so you don't need .NET or anything else installed.</p>
+            <p>Windows 10 and 11, 64-bit. It's a single self-contained file of about 1&nbsp;MB, so you don't need anything else installed.</p>
+          </details>
+          <details>
+            <summary>Does it work on Linux?</summary>
+            <p>Yes, on X11 desktops (Xorg sessions of GNOME, KDE Plasma, Xfce, Cinnamon, MATE and most window managers). Unpack the <a href="https://github.com/JoshuaSayo/tabwheel/releases/latest/download/TabWheel-linux-x86_64.tar.gz">Linux download</a> and run <code>./install.sh</code>. Most desktops already use Alt+Tab for their own switcher, so turn that shortcut off first; the <a href="https://github.com/JoshuaSayo/tabwheel#linux">Linux notes</a> show how.</p>
+            <p>Wayland sessions aren't supported: Wayland doesn't let apps take over Alt+Tab, capture the screen or list other apps' windows. Pick the "Xorg" or "X11" session at the login screen instead.</p>
           </details>
         </div>
       </div>

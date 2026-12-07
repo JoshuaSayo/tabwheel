@@ -1,0 +1,805 @@
+//! Windows 10/11: keyboard hook, overlay windows, tray icon, virtual desktops.
+
+mod desktops;
+mod hook;
+mod native;
+pub mod net;
+mod overlay;
+mod settings_window;
+pub mod sound;
+mod tray;
+mod winlist;
+
+use crate::gfx::Rect;
+use crate::session::{Command, IconSource, Session};
+use crate::settings::{self, Settings};
+use crate::sounds::{self, Sound};
+use crate::text::Fonts;
+use crate::ui::{Action, Env, Input, UpdateState};
+use crate::update::{self, Release};
+use crate::wheel::{Icon, WheelItem};
+use desktops::VirtualDesktops;
+use native::wide;
+use overlay::Overlay;
+use settings_window::SettingsWindow;
+use std::cell::RefCell;
+use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::mpsc;
+use std::time::Instant;
+use tiny_skia::Pixmap;
+use tray::Tray;
+use windows_sys::Win32::Foundation::*;
+use windows_sys::Win32::Graphics::Dwm::DwmFlush;
+use windows_sys::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Threading::CreateMutexW;
+use windows_sys::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
+use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+/// The hidden window that receives hook commands, tray clicks and timers.
+pub static CONTROLLER: AtomicIsize = AtomicIsize::new(0);
+
+const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+const RUN_VALUE: &str = "TabWheel";
+const TIMER_ACTIVATE: usize = 1;
+const TIMER_UPDATE: usize = 2;
+/// An update check finished on the worker thread.
+const WM_APP_UPDATE: u32 = WM_APP + 3;
+/// Another copy was started: show the settings window.
+const WM_APP_SHOW_SETTINGS: u32 = WM_APP + 4;
+const CONTROLLER_CLASS: &str = "TabWheelController";
+const CHECK_EVERY_MS: u32 = 24 * 60 * 60 * 1000;
+
+thread_local! {
+    static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+    static TASKBAR_CREATED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Run `f` on the app state, unless it's already in use further up the stack.
+fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
+    APP.with(|a| {
+        let mut guard = a.try_borrow_mut().ok()?;
+        let app = guard.as_mut()?;
+        settings::guard("the wheel", || f(app))
+    })
+}
+
+struct Icons<'a>(&'a mut winlist::WindowList);
+
+impl IconSource for Icons<'_> {
+    fn icon_for_exe(&mut self, exe: &str) -> Option<Icon> {
+        self.0.icon(exe)
+    }
+}
+
+struct App {
+    hwnd: HWND,
+    session: Session,
+    fonts: Fonts,
+    list: winlist::WindowList,
+    vd: VirtualDesktops,
+    /// overlays[0] is the wheel's monitor; the rest are the other monitors.
+    overlays: Vec<Overlay>,
+    shown: usize,
+    open: bool,
+    saved_cursor: (i32, i32),
+    wheel_screen: Rect,
+    dpi: f32,
+    last_frame: Option<Instant>,
+    canvas: Option<Pixmap>,
+    pending_activate: Option<HWND>,
+    tray: Tray,
+    settings_win: Option<SettingsWindow>,
+    startup: bool,
+    update: UpdateState,
+    available: Option<Release>,
+    update_tx: mpsc::Sender<update::Event>,
+    update_rx: mpsc::Receiver<update::Event>,
+    /// A verified download waiting for the wheel to close.
+    pending_install: Option<(Release, Vec<u8>)>,
+    /// The last balloon was "update available": clicking it opens the Updates section.
+    balloon_is_update: bool,
+}
+
+pub fn run() {
+    let updated = std::env::args().any(|a| a == "--updated");
+    unsafe {
+        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let name = wide(r"Local\TabWheel.SingleInstance");
+        // Right after an update the old copy may still be exiting: wait for it (up to 15 s).
+        let tries = if updated { 75 } else { 1 };
+        let mut mutex = std::ptr::null_mut();
+        for i in 0..tries {
+            mutex = CreateMutexW(std::ptr::null(), 1, name.as_ptr());
+            if !mutex.is_null() && GetLastError() != ERROR_ALREADY_EXISTS {
+                break;
+            }
+            if !mutex.is_null() {
+                CloseHandle(mutex);
+                mutex = std::ptr::null_mut();
+            }
+            if i + 1 < tries {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+        }
+        if mutex.is_null() {
+            // Already running: ask that copy to show its settings, so starting TabWheel again
+            // (from the Start menu, say) is how you find them.
+            let class = wide(CONTROLLER_CLASS);
+            let other = FindWindowW(class.as_ptr(), std::ptr::null());
+            if !other.is_null() {
+                let mut pid = 0u32;
+                GetWindowThreadProcessId(other, &mut pid);
+                windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(pid);
+                PostMessageW(other, WM_APP_SHOW_SETTINGS, 0, 0);
+            }
+            return;
+        }
+        CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32);
+    }
+    if updated {
+        remove_old_exe();
+    }
+
+    let settings = Settings::load();
+    sounds::set_enabled(settings.sounds);
+    sounds::set_volume(settings.volume);
+    hook::ENABLED.store(settings.enabled, Ordering::SeqCst);
+    sound::init();
+    refresh_startup_path();
+    settings_window::register_class();
+
+    overlay::register_class();
+    let hwnd = create_controller();
+    CONTROLLER.store(hwnd as isize, Ordering::SeqCst);
+    TASKBAR_CREATED.set(unsafe { RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()) });
+
+    // Create every window we'll need up front so the first Alt+Tab is instant.
+    let overlays: Vec<Overlay> = (0..native::screens().len().max(1)).map(|_| Overlay::new()).collect();
+    let (update_tx, update_rx) = mpsc::channel();
+
+    let app = App {
+        hwnd,
+        session: Session::new(settings),
+        fonts: Fonts::load(),
+        list: winlist::WindowList::default(),
+        vd: VirtualDesktops::new(),
+        overlays,
+        shown: 0,
+        open: false,
+        saved_cursor: (0, 0),
+        wheel_screen: Rect::default(),
+        dpi: 1.0,
+        last_frame: None,
+        canvas: None,
+        pending_activate: None,
+        tray: Tray::new(hwnd),
+        settings_win: None,
+        startup: startup_enabled(),
+        update: UpdateState::Idle,
+        available: None,
+        update_tx,
+        update_rx,
+        pending_install: None,
+        balloon_is_update: false,
+    };
+    APP.with(|a| *a.borrow_mut() = Some(app));
+
+    if let Err(e) = hook::start(hwnd) {
+        settings::log_error(&e);
+        native::message_box(&e);
+        return;
+    }
+    with_app(|a| {
+        let welcome = a.session.settings.needs_setup();
+        a.tray.add();
+        if updated {
+            a.tray.balloon(&format!("TabWheel is updated to {}", update::CURRENT), "Click the tray icon for settings.");
+        } else if welcome {
+            a.open_settings(true, false);
+        } else {
+            a.tray.balloon("TabWheel is running", "Hold Alt and press Tab to open the wheel.");
+        }
+        unsafe { SetTimer(a.hwnd, TIMER_UPDATE, (update::first_check_secs() * 1000) as u32, None) };
+    });
+
+    message_loop();
+
+    hook::stop();
+    APP.with(|a| a.borrow_mut().take()); // removes the tray icon
+}
+
+fn message_loop() {
+    unsafe {
+        let mut msg: MSG = std::mem::zeroed();
+        loop {
+            let open = with_app(|a| a.open).unwrap_or(false);
+            if open {
+                // Wheel is up: pump messages, draw a frame, wait for the next vblank.
+                while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+                    if msg.message == WM_QUIT {
+                        return;
+                    }
+                    TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+                with_app(|a| a.frame());
+                if DwmFlush() < 0 {
+                    std::thread::sleep(std::time::Duration::from_millis(7));
+                }
+            } else {
+                if GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) <= 0 {
+                    return;
+                }
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+    }
+}
+
+fn create_controller() -> HWND {
+    unsafe {
+        let class = wide(CONTROLLER_CLASS);
+        let wc = WNDCLASSW {
+            style: 0,
+            lpfnWndProc: Some(controller_proc),
+            cbClsExtra: 0,
+            cbWndExtra: 0,
+            hInstance: GetModuleHandleW(std::ptr::null()),
+            hIcon: std::ptr::null_mut(),
+            hCursor: std::ptr::null_mut(),
+            hbrBackground: std::ptr::null_mut(),
+            lpszMenuName: std::ptr::null(),
+            lpszClassName: class.as_ptr(),
+        };
+        RegisterClassW(&wc);
+        let title = wide("TabWheel");
+        CreateWindowExW(
+            WS_EX_TOOLWINDOW,
+            class.as_ptr(),
+            title.as_ptr(),
+            WS_POPUP,
+            0,
+            0,
+            0,
+            0,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            GetModuleHandleW(std::ptr::null()),
+            std::ptr::null(),
+        )
+    }
+}
+
+unsafe extern "system" fn controller_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    match msg {
+        hook::WM_APP_COMMAND => {
+            if let Some(cmd) = Command::from_u32(wp as u32) {
+                with_app(|a| a.handle(cmd));
+            }
+            0
+        }
+        tray::WM_TRAY => {
+            let event = (lp & 0xFFFF) as u32;
+            if event == WM_RBUTTONUP || event == WM_CONTEXTMENU {
+                tray_menu();
+            } else if event == WM_LBUTTONUP {
+                with_app(|a| a.open_settings(false, false));
+            } else if event == tray::NIN_BALLOONUSERCLICK {
+                with_app(|a| {
+                    if a.balloon_is_update {
+                        a.open_settings(false, true);
+                    }
+                });
+            }
+            0
+        }
+        WM_APP_UPDATE => {
+            with_app(|a| a.on_update_events());
+            0
+        }
+        WM_APP_SHOW_SETTINGS => {
+            with_app(|a| a.open_settings(false, false));
+            0
+        }
+        WM_TIMER if wp == TIMER_UPDATE => {
+            SetTimer(hwnd, TIMER_UPDATE, CHECK_EVERY_MS, None);
+            with_app(|a| {
+                if a.session.settings.check_for_updates {
+                    a.check_updates(false);
+                }
+            });
+            0
+        }
+        WM_TIMER if wp == TIMER_ACTIVATE => {
+            KillTimer(hwnd, TIMER_ACTIVATE);
+            with_app(|a| {
+                if let Some(h) = a.pending_activate.take() {
+                    native::activate_window(h);
+                }
+            });
+            0
+        }
+        WM_DISPLAYCHANGE => {
+            with_app(|a| {
+                let n = native::screens().len().max(1);
+                while a.overlays.len() < n {
+                    a.overlays.push(Overlay::new());
+                }
+            });
+            0
+        }
+        _ if msg != 0 && msg == TASKBAR_CREATED.get() => {
+            with_app(|a| a.tray.add());
+            0
+        }
+        _ => DefWindowProcW(hwnd, msg, wp, lp),
+    }
+}
+
+fn startup_enabled() -> bool {
+    native::reg_get_string(RUN_KEY, RUN_VALUE).is_some()
+}
+
+fn startup_command() -> String {
+    format!("\"{}\"", native::exe_path())
+}
+
+/// If start-with-Windows is on but points at another copy (an older version, or this exe before it
+/// was moved), point it at this one, so logging in starts the version you're running.
+fn refresh_startup_path() {
+    if let Some(current) = native::reg_get_string(RUN_KEY, RUN_VALUE) {
+        let wanted = startup_command();
+        if !current.trim().eq_ignore_ascii_case(&wanted) {
+            native::reg_set_string(RUN_KEY, RUN_VALUE, &wanted);
+        }
+    }
+}
+
+fn set_startup(on: bool) {
+    if on {
+        native::reg_set_string(RUN_KEY, RUN_VALUE, &startup_command());
+    } else {
+        native::reg_delete(RUN_KEY, RUN_VALUE);
+    }
+}
+
+/// Delete the copy an update replaced (it may take a moment to exit).
+fn remove_old_exe() {
+    let Ok(exe) = std::env::current_exe() else { return };
+    let old = old_exe_path(&exe);
+    std::thread::spawn(move || {
+        for _ in 0..50 {
+            if !old.exists() || std::fs::remove_file(&old).is_ok() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }
+    });
+}
+
+fn old_exe_path(exe: &std::path::Path) -> std::path::PathBuf {
+    let stem = exe.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "TabWheel".into());
+    exe.with_file_name(format!("{stem}.old.exe"))
+}
+
+/// Swap the running exe for `bytes` and start the new one. On success the caller should exit.
+/// A running exe can be renamed (not deleted), so: write new, rename running to .old, rename new
+/// into place, start it. Any failure puts things back.
+fn install_exe(bytes: &[u8]) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let stem = exe.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "TabWheel".into());
+    let new = exe.with_file_name(format!("{stem}.new.exe"));
+    let old = old_exe_path(&exe);
+    let folder = exe.parent().map(|p| p.display().to_string()).unwrap_or_default();
+    std::fs::write(&new, bytes).map_err(|_| format!("TabWheel can't write to {folder}. Download the new version from tabwheel.vercel.app instead."))?;
+    let _ = std::fs::remove_file(&old);
+    if let Err(e) = std::fs::rename(&exe, &old) {
+        let _ = std::fs::remove_file(&new);
+        return Err(format!("Couldn't replace TabWheel.exe ({e})."));
+    }
+    if let Err(e) = std::fs::rename(&new, &exe) {
+        let _ = std::fs::rename(&old, &exe);
+        let _ = std::fs::remove_file(&new);
+        return Err(format!("Couldn't replace TabWheel.exe ({e})."));
+    }
+    if let Err(e) = std::process::Command::new(&exe).arg("--updated").env_remove(update::TEST_DIR_VAR).spawn() {
+        let _ = std::fs::rename(&exe, &new);
+        let _ = std::fs::rename(&old, &exe);
+        let _ = std::fs::remove_file(&new);
+        return Err(format!("Couldn't start the new version ({e})."));
+    }
+    Ok(())
+}
+
+/// The tray menu runs a modal loop, so the app state isn't borrowed while it's open.
+fn tray_menu() {
+    let Some((enabled, sounds_on, update)) = with_app(|a| {
+        (hook::ENABLED.load(Ordering::SeqCst), a.session.settings.sounds, a.available.as_ref().map(|r| r.version.clone()))
+    }) else {
+        return;
+    };
+    let id = tray::show_menu(CONTROLLER.load(Ordering::SeqCst) as HWND, enabled, sounds_on, startup_enabled(), update.as_deref());
+    with_app(|a| match id {
+        tray::ID_SETTINGS => a.open_settings(false, false),
+        tray::ID_ENABLED => {
+            a.session.settings.enabled = !enabled;
+            a.apply_settings(true);
+        }
+        tray::ID_SOUNDS => {
+            a.session.settings.sounds = !sounds_on;
+            a.apply_settings(true);
+        }
+        tray::ID_STARTUP => {
+            set_startup(!startup_enabled());
+            a.startup = startup_enabled();
+            a.settings_redraw();
+        }
+        tray::ID_UPDATE => a.open_settings(false, true),
+        tray::ID_EXIT => unsafe { PostQuitMessage(0) },
+        _ => {}
+    });
+}
+
+impl App {
+    // ---------- settings window ----------
+
+    fn ui_env(&self) -> Env {
+        Env { startup: self.startup, startup_label: "Start with Windows", update: self.update.clone() }
+    }
+
+    fn open_settings(&mut self, welcome: bool, show_updates: bool) {
+        if let Some(w) = self.settings_win.as_mut() {
+            if show_updates {
+                w.ui.show_updates();
+            }
+            w.focus();
+            self.settings_redraw();
+            return;
+        }
+        self.startup = startup_enabled();
+        let Some(mut w) = SettingsWindow::open(welcome) else { return };
+        if show_updates {
+            w.ui.show_updates();
+        }
+        let env = self.ui_env();
+        w.ui.tick(0.0, &self.session.settings);
+        w.render(&mut self.fonts, &self.session.settings, &env);
+        w.show();
+        self.settings_win = Some(w);
+    }
+
+    fn close_settings(&mut self) {
+        if let Some(w) = self.settings_win.take() {
+            if w.ui.welcome || self.session.settings.needs_setup() {
+                self.session.settings.setup_done = settings::SETUP_VERSION;
+            }
+            self.session.settings.save();
+            drop(w); // destroys the window
+        }
+    }
+
+    fn settings_redraw(&mut self) {
+        let env = self.ui_env();
+        if let Some(w) = self.settings_win.as_mut() {
+            w.render(&mut self.fonts, &self.session.settings, &env);
+        }
+    }
+
+    fn settings_tick(&mut self) {
+        if let Some(w) = self.settings_win.as_mut() {
+            w.tick(&mut self.fonts, &self.session.settings);
+        }
+    }
+
+    fn settings_input(&mut self, input: Input) {
+        let env = self.ui_env();
+        let Some(w) = self.settings_win.as_mut() else { return };
+        let actions = w.ui.handle(input, &mut self.session.settings, &env);
+        for a in actions {
+            match a {
+                Action::Changed { save } => self.apply_settings(save),
+                Action::SetStartup(on) => {
+                    set_startup(on);
+                    self.startup = startup_enabled();
+                }
+                Action::CheckForUpdates => self.check_updates(true),
+                Action::InstallUpdate => self.download_update(),
+                Action::SkipUpdate => {
+                    if let Some(r) = self.available.take() {
+                        self.session.settings.skipped_version = r.version;
+                        self.session.settings.save();
+                    }
+                    self.update = UpdateState::Idle;
+                }
+                Action::OpenSettingsFile => {
+                    self.session.settings.save();
+                    let path = settings::file_path().to_string_lossy().into_owned();
+                    if !native::shell_open(&path) {
+                        let _ = std::process::Command::new("notepad.exe").arg(&path).spawn();
+                    }
+                }
+                Action::PlayTick => sounds::play(Sound::Tick),
+                Action::Close => {
+                    self.close_settings();
+                    return;
+                }
+            }
+        }
+        self.settings_redraw();
+    }
+
+    /// Settings changed (settings window or tray): apply them everywhere.
+    fn apply_settings(&mut self, save: bool) {
+        let s = &self.session.settings;
+        sounds::set_enabled(s.sounds);
+        sounds::set_volume(s.volume);
+        hook::ENABLED.store(s.enabled, Ordering::SeqCst);
+        self.session.apply_settings();
+        if save {
+            self.session.settings.save();
+        }
+        self.settings_redraw();
+    }
+
+    // ---------- updates ----------
+
+    fn check_updates(&mut self, manual: bool) {
+        if matches!(self.update, UpdateState::Checking | UpdateState::Downloading { .. }) {
+            return;
+        }
+        if manual {
+            self.update = UpdateState::Checking;
+            self.settings_redraw();
+        }
+        let hwnd = self.hwnd as isize;
+        update::spawn_check(manual, self.update_tx.clone(), move || unsafe {
+            PostMessageW(hwnd as HWND, WM_APP_UPDATE, 0, 0);
+        });
+    }
+
+    fn download_update(&mut self) {
+        let Some(r) = self.available.clone() else { return };
+        if matches!(self.update, UpdateState::Downloading { .. }) {
+            return;
+        }
+        self.update = UpdateState::Downloading { version: r.version.clone() };
+        self.settings_redraw();
+        let hwnd = self.hwnd as isize;
+        update::spawn_download(r, self.update_tx.clone(), move || unsafe {
+            PostMessageW(hwnd as HWND, WM_APP_UPDATE, 0, 0);
+        });
+    }
+
+    fn on_update_events(&mut self) {
+        while let Ok(ev) = self.update_rx.try_recv() {
+            match ev {
+                update::Event::Checked { manual, result } => match result {
+                    Ok(Some(r)) => {
+                        if !manual && r.version == self.session.settings.skipped_version {
+                            self.update = UpdateState::Idle;
+                            continue;
+                        }
+                        self.update = UpdateState::Available { version: r.version.clone(), notes: r.notes.clone() };
+                        self.available = Some(r.clone());
+                        if !manual && self.session.settings.install_updates_automatically {
+                            self.download_update();
+                        } else if !manual {
+                            self.balloon_is_update = true;
+                            self.tray.balloon(&format!("TabWheel {} is available", r.version), "Click here to see what's new and update.");
+                        }
+                    }
+                    Ok(None) => self.update = UpdateState::UpToDate,
+                    Err(e) => {
+                        settings::log_error(&format!("update check: {e}"));
+                        self.update = if manual { UpdateState::Failed(e) } else { UpdateState::Idle };
+                    }
+                },
+                update::Event::Downloaded { release, result } => match result {
+                    Ok(bytes) => {
+                        if self.open {
+                            self.pending_install = Some((release, bytes));
+                        } else {
+                            self.install(release, bytes);
+                        }
+                    }
+                    Err(e) => self.update_failed(e),
+                },
+            }
+        }
+        self.settings_redraw();
+    }
+
+    fn install(&mut self, release: Release, bytes: Vec<u8>) {
+        match install_exe(&bytes) {
+            Ok(()) => {
+                // The new copy is waiting for us to exit.
+                self.close_settings();
+                unsafe { PostQuitMessage(0) };
+            }
+            Err(e) => {
+                self.available = Some(release);
+                self.update_failed(e);
+            }
+        }
+    }
+
+    fn update_failed(&mut self, e: String) {
+        settings::log_error(&format!("update: {e}"));
+        self.update = UpdateState::Failed(e.clone());
+        self.balloon_is_update = false;
+        self.tray.balloon("TabWheel couldn't update", &e);
+        self.settings_redraw();
+    }
+
+    // ---------- the wheel ----------
+
+    fn handle(&mut self, cmd: Command) {
+        match cmd {
+            Command::Open => self.open_wheel(false),
+            Command::OpenReverse => self.open_wheel(true),
+            Command::Commit => self.commit(),
+            Command::Cancel => self.close(),
+            _ if !self.open => {}
+            Command::Next => self.session.wheel.step(1),
+            Command::Prev => self.session.wheel.step(-1),
+            Command::TabPrev => self.session.switch_tab(-1, &mut Icons(&mut self.list)),
+            Command::TabNext => self.session.switch_tab(1, &mut Icons(&mut self.list)),
+            Command::TogglePin => self.session.toggle_pin(&mut Icons(&mut self.list)),
+            Command::PagePrev => self.session.wheel.change_page(-1),
+            Command::PageNext => self.session.wheel.change_page(1),
+        }
+        if self.session.wheel.take_selection_changed() {
+            sounds::play(Sound::Tick);
+        }
+    }
+
+    fn load(&mut self, screens: &[native::Screen]) {
+        let desktops = self.vd.desktops();
+        let current = if desktops.len() > 1 { self.vd.current() } else { 0 };
+        let desktops = if desktops.iter().any(|d| d.id == current) { desktops } else { Vec::new() };
+        let others: Vec<_> = desktops.iter().filter(|d| d.id != current).map(|d| d.id).collect();
+        let exclude: Vec<HWND> = self.overlays.iter().map(|o| o.hwnd).chain(std::iter::once(self.hwnd)).collect();
+        let windows = self.list.windows(&self.vd, &exclude, current, &others, screens);
+        self.session.load(desktops, current, windows);
+    }
+
+    fn open_wheel(&mut self, reverse: bool) {
+        if self.open {
+            return;
+        }
+        // The foreground app saw Alt go down; give it a harmless key so Alt-up doesn't open its menu bar.
+        native::tap_dummy_key();
+
+        let screens = native::screens();
+        self.load(&screens);
+
+        // Quick tap (Alt already released): behave like classic Alt+Tab and jump to the previous window.
+        if !hook::ACTIVE.load(Ordering::SeqCst) {
+            if let Some(item) = self.session.quick_pick(reverse, &mut Icons(&mut self.list)) {
+                self.equip(item);
+            }
+            return;
+        }
+
+        let (wheel_screen, dpi) = native::monitor_at_cursor();
+        self.saved_cursor = native::cursor_pos();
+        self.wheel_screen = wheel_screen;
+        self.dpi = dpi;
+
+        let others: Vec<Rect> = screens.iter().map(|s| s.bounds).filter(|b| *b != wheel_screen).collect();
+        while self.overlays.len() < others.len() + 1 {
+            self.overlays.push(Overlay::new());
+        }
+
+        // Grab every screen before any of our windows appear on top of them.
+        self.overlays[0].capture(wheel_screen);
+        for (i, b) in others.iter().enumerate() {
+            self.overlays[i + 1].capture(*b);
+        }
+        self.overlays[0].prepare(dpi, true, self.session.settings.background);
+        for i in 0..others.len() {
+            self.overlays[i + 1].prepare(dpi, false, self.session.settings.background);
+        }
+        self.shown = others.len() + 1;
+
+        self.session.begin(reverse, screens.len() > 1, &mut Icons(&mut self.list));
+        let size = self.session.wheel.canvas_size(dpi);
+        self.canvas = Pixmap::new(size, size);
+
+        self.open = true;
+        for i in (0..self.shown).rev() {
+            self.overlays[i].show(); // the wheel's monitor last, so it's on top
+        }
+        let (cx, cy) = wheel_screen.center();
+        native::set_cursor_pos(cx, cy);
+        self.last_frame = None;
+        sounds::play(Sound::Open);
+        self.session.wheel.take_selection_changed();
+        self.frame();
+    }
+
+    fn frame(&mut self) {
+        if !self.open {
+            return;
+        }
+        let now = Instant::now();
+        let dt = self.last_frame.map(|l| (now - l).as_secs_f32().clamp(0.0, 0.05)).unwrap_or(1.0 / 120.0);
+        self.last_frame = Some(now);
+
+        let (cx, cy) = self.wheel_screen.center();
+        let (px, py) = native::cursor_pos();
+        let mut dx = (px - cx) as f32 / self.dpi;
+        let mut dy = (py - cy) as f32 / self.dpi;
+        let (flick_radius, dead_zone) = self.session.flick();
+        let len = (dx * dx + dy * dy).sqrt();
+        if len > flick_radius {
+            // Keep the (hidden) cursor near the centre so flicks always register, like a game wheel.
+            let k = flick_radius / len;
+            dx *= k;
+            dy *= k;
+            native::set_cursor_pos(cx + (dx * self.dpi).round() as i32, cy + (dy * self.dpi).round() as i32);
+        }
+
+        self.session.wheel.update(dt, dx, dy, dead_zone);
+        if self.session.wheel.take_selection_changed() {
+            sounds::play(Sound::Tick);
+        }
+        let t = (self.session.wheel.open_ease() * 256.0).round() as u32;
+
+        for i in 1..self.shown {
+            self.overlays[i].frame_plain(t);
+        }
+        if let Some(pm) = self.canvas.as_mut() {
+            self.session.wheel.render(pm, &mut self.fonts, self.dpi);
+            let center = (self.wheel_screen.w / 2, self.wheel_screen.h / 2);
+            self.overlays[0].frame_with_wheel(t, pm, center);
+        }
+    }
+
+    fn commit(&mut self) {
+        if !self.open {
+            return;
+        }
+        let item = self.session.wheel.selected_item().cloned();
+        self.close();
+        if let Some(item) = item {
+            self.equip(item);
+        }
+    }
+
+    fn close(&mut self) {
+        if !self.open {
+            return;
+        }
+        self.open = false;
+        hook::ACTIVE.store(false, Ordering::SeqCst);
+        for i in 0..self.shown {
+            self.overlays[i].hide_and_clear();
+        }
+        self.shown = 0;
+        self.canvas = None;
+        native::set_cursor_pos(self.saved_cursor.0, self.saved_cursor.1);
+        if let Some((r, bytes)) = self.pending_install.take() {
+            self.install(r, bytes);
+        }
+    }
+
+    fn equip(&mut self, item: WheelItem) {
+        sounds::play(Sound::Equip);
+        let hwnd = item.win as HWND;
+        if item.win != 0 && unsafe { IsWindow(hwnd) } != 0 {
+            if let Some((from, to)) = self.session.desktop_move(&item) {
+                // Slide over to the window's desktop the normal way, then focus it once we've arrived.
+                let steps = VirtualDesktops::switch(from, to);
+                self.pending_activate = Some(hwnd);
+                unsafe { SetTimer(self.hwnd, TIMER_ACTIVATE, (180 + 120 * steps) as u32, None) };
+                return;
+            }
+            native::activate_window(hwnd);
+        } else if let Some(exe) = item.exe.as_deref() {
+            native::shell_open(exe); // a pinned app that isn't running (or was uninstalled: nothing happens)
+        }
+    }
+}

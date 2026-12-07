@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=TabWheel
+GenericName=Window switcher
+Comment=Alt+Tab, but it's a weapon wheel
+Exec=tabwheel
+Icon=tabwheel
+Terminal=false
+Categories=Utility;
+StartupNotify=false
