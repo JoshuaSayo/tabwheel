@@ -95,6 +95,10 @@ desktop. Picking one slides you over to that desktop and focuses the app.
 2. **Run it.** Windows SmartScreen may show a blue *"Windows protected your PC"* box because the app isn't code-signed yet. Click **More info**, then **Run anyway**.
 3. **Hold Alt and press Tab.** A wheel icon sits in your system tray. Right-click it and pick **Start with Windows** to launch it at login.
 
+There's no installer, so there's nothing to uninstall: to remove TabWheel, right-click the tray icon, pick **Exit**, and
+delete `TabWheel.exe` (untick **Start with Windows** first if you turned it on). To upgrade, exit the old one and run
+the new one. If start-with-Windows was on, the new copy takes it over. Your settings stay.
+
 > [!TIP]
 > Every release is built by [GitHub Actions](../../actions/workflows/build.yml) straight from this source code, and the app contains no networking code. No admin rights needed either.
 
