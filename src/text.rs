@@ -1,9 +1,9 @@
-//! Text for the wheel: system fonts rasterised with fontdue and blended into a tiny-skia pixmap.
+//! Text for the wheel: system fonts rasterised with ab_glyph and blended into a tiny-skia pixmap.
 //!
 //! Fonts are loaded from the system at startup (Segoe UI on Windows, the desktop's sans-serif on
 //! Linux), so the binary doesn't carry any.
 
-use fontdue::{Font, FontSettings, Metrics};
+use ab_glyph::{Font, FontVec, GlyphId, PxScale, ScaleFont, VariableFont};
 use std::collections::HashMap;
 use tiny_skia::Pixmap;
 
@@ -12,6 +12,16 @@ pub enum Weight {
     Regular,
     Semibold,
     Bold,
+}
+
+impl Weight {
+    fn wght(self) -> f32 {
+        match self {
+            Weight::Regular => 400.0,
+            Weight::Semibold => 600.0,
+            Weight::Bold => 700.0,
+        }
+    }
 }
 
 /// Straight (not premultiplied) colour with 0..1 alpha.
@@ -27,72 +37,79 @@ impl Rgba {
     pub const fn new(r: u8, g: u8, b: u8, a: f32) -> Rgba {
         Rgba { r, g, b, a }
     }
-    pub fn with_alpha(self, a: f32) -> Rgba {
-        Rgba { a, ..self }
-    }
     pub fn fade(self, k: f32) -> Rgba {
         Rgba { a: self.a * k, ..self }
     }
 }
 
+/// A rasterised glyph: coverage mask and its offset from the pen position on the baseline.
+struct Glyph {
+    x: i32,
+    y: i32,
+    w: usize,
+    h: usize,
+    mask: Vec<u8>,
+}
+
 pub struct Fonts {
-    fonts: [Option<Font>; 3],
-    cache: HashMap<(u8, char, u32), (Metrics, Vec<u8>)>,
+    fonts: [Option<FontVec>; 3],
+    cache: HashMap<(u8, u16, u32), Option<Glyph>>,
 }
 
 impl Fonts {
     pub fn load() -> Fonts {
-        let mut fonts: [Option<Font>; 3] = [None, None, None];
+        let mut fonts: [Option<FontVec>; 3] = [None, None, None];
         for (i, w) in [Weight::Regular, Weight::Semibold, Weight::Bold].into_iter().enumerate() {
             for path in candidates(w) {
-                if let Ok(bytes) = std::fs::read(&path) {
-                    if let Ok(f) = Font::from_bytes(bytes, FontSettings { scale: 40.0, ..FontSettings::default() }) {
-                        fonts[i] = Some(f);
-                        break;
-                    }
-                }
+                let Ok(bytes) = std::fs::read(&path) else { continue };
+                let Ok(mut f) = FontVec::try_from_vec(bytes) else { continue };
+                // Variable fonts (Segoe UI Variable, many Linux defaults): pick the weight.
+                f.set_variation(b"wght", w.wght());
+                f.set_variation(b"opsz", if w == Weight::Regular { 10.5 } else { 36.0 });
+                fonts[i] = Some(f);
+                break;
             }
         }
-        // Fall back to whatever weight we did find.
-        let any = fonts.iter().position(|f| f.is_some());
-        if let Some(any) = any {
-            for i in 0..3 {
-                if fonts[i].is_none() {
-                    fonts[i] = fonts[any].clone();
-                }
-            }
-        } else {
+        if fonts.iter().all(|f| f.is_none()) {
             crate::settings::log_error("no usable system font found; the wheel will have no labels");
         }
         Fonts { fonts, cache: HashMap::new() }
     }
 
-    fn font(&self, w: Weight) -> Option<&Font> {
-        self.fonts[w as usize].as_ref()
+    /// The font for a weight, falling back to any weight we did find.
+    fn font(&self, w: Weight) -> Option<(&FontVec, u8)> {
+        pick(&self.fonts, w)
+    }
+
+    /// ab_glyph scales by ascent-to-descent height; WPF and CSS sizes are the em size.
+    fn scale(f: &FontVec, px: f32) -> PxScale {
+        let upem = f.units_per_em().unwrap_or(1000.0);
+        PxScale::from(px * f.height_unscaled() / upem)
     }
 
     /// Height of one line, like WPF's FormattedText.Height for a single line.
     pub fn line_height(&self, w: Weight, px: f32) -> f32 {
-        self.font(w)
-            .and_then(|f| f.horizontal_line_metrics(px))
-            .map(|m| m.new_line_size)
-            .unwrap_or(px * 1.33)
-    }
-
-    fn ascent(&self, w: Weight, px: f32) -> f32 {
-        self.font(w).and_then(|f| f.horizontal_line_metrics(px)).map(|m| m.ascent).unwrap_or(px)
+        match self.font(w) {
+            Some((f, _)) => {
+                let s = f.as_scaled(Self::scale(f, px));
+                s.ascent() - s.descent() + s.line_gap()
+            }
+            None => px * 1.33,
+        }
     }
 
     pub fn width(&self, w: Weight, px: f32, s: &str) -> f32 {
-        let Some(f) = self.font(w) else { return 0.0 };
+        let Some((f, _)) = self.font(w) else { return 0.0 };
+        let sf = f.as_scaled(Self::scale(f, px));
         let mut x = 0.0;
-        let mut prev: Option<char> = None;
+        let mut prev: Option<GlyphId> = None;
         for c in s.chars() {
+            let id = sf.glyph_id(c);
             if let Some(p) = prev {
-                x += f.horizontal_kern(p, c, px).unwrap_or(0.0);
+                x += sf.kern(p, id);
             }
-            x += f.metrics(c, px).advance_width;
-            prev = Some(c);
+            x += sf.h_advance(id);
+            prev = Some(id);
         }
         x
     }
@@ -116,29 +133,31 @@ impl Fonts {
 
     /// Draw one line with its top-left at (x, y), in pixmap pixels.
     pub fn draw(&mut self, pm: &mut Pixmap, w: Weight, px: f32, s: &str, x: f32, y: f32, color: Rgba) {
-        if color.a <= 0.0 || self.font(w).is_none() || px < 1.0 {
+        if color.a <= 0.0 || px < 1.0 {
             return;
         }
+        let Some((f, fi)) = pick(&self.fonts, w) else { return };
+        let cache = &mut self.cache;
+        let scale = Self::scale(f, px);
+        let sf = f.as_scaled(scale);
+        let baseline = (y + sf.ascent()).round() as i32;
         let key_px = (px * 4.0).round() as u32;
-        let baseline = (y + self.ascent(w, px)).round();
-        let mut pen = x;
-        let mut prev: Option<char> = None;
-        let chars: Vec<char> = s.chars().collect();
-        if self.cache.len() > 4000 {
-            self.cache.clear();
+        if cache.len() > 4000 {
+            cache.clear();
         }
-        for c in chars {
-            let font = self.fonts[w as usize].as_ref().unwrap();
+        let mut pen = x;
+        let mut prev: Option<GlyphId> = None;
+        for c in s.chars() {
+            let id = sf.glyph_id(c);
             if let Some(p) = prev {
-                pen += font.horizontal_kern(p, c, px).unwrap_or(0.0);
+                pen += sf.kern(p, id);
             }
-            prev = Some(c);
-            let entry = self.cache.entry((w as u8, c, key_px)).or_insert_with(|| font.rasterize(c, px));
-            let (m, bitmap) = (&entry.0, &entry.1);
-            let gx = (pen + m.xmin as f32).round() as i32;
-            let gy = (baseline - m.height as f32 - m.ymin as f32) as i32;
-            blend_mask(pm, gx, gy, m.width, m.height, bitmap, color);
-            pen += m.advance_width;
+            prev = Some(id);
+            let glyph = cache.entry((fi, id.0, key_px)).or_insert_with(|| rasterize(f, id, scale));
+            if let Some(g) = glyph {
+                blend_mask(pm, pen.round() as i32 + g.x, baseline + g.y, g.w, g.h, &g.mask, color);
+            }
+            pen += sf.h_advance(id);
         }
     }
 
@@ -169,8 +188,7 @@ impl Fonts {
                 out.push(std::mem::take(&mut line));
                 if out.len() == max_lines {
                     // Out of room: ellipsize the last line with the rest of the text.
-                    let rest: Vec<&str> = words[wi..].to_vec();
-                    let last = out.pop().unwrap() + " " + &rest.join(" ");
+                    let last = out.pop().unwrap() + " " + &words[wi..].join(" ");
                     out.push(self.ellipsize(w, px, &last, max_w));
                     break 'outer;
                 }
@@ -187,6 +205,32 @@ impl Fonts {
         }
         out
     }
+}
+
+/// The font for a weight, falling back to any weight we did find.
+fn pick(fonts: &[Option<FontVec>; 3], w: Weight) -> Option<(&FontVec, u8)> {
+    let i = w as usize;
+    if let Some(f) = &fonts[i] {
+        return Some((f, i as u8));
+    }
+    fonts.iter().enumerate().find_map(|(j, f)| f.as_ref().map(|f| (f, j as u8)))
+}
+
+fn rasterize(f: &FontVec, id: GlyphId, scale: PxScale) -> Option<Glyph> {
+    let outlined = f.outline_glyph(id.with_scale_and_position(scale, ab_glyph::point(0.0, 0.0)))?;
+    let b = outlined.px_bounds();
+    let (w, h) = (b.width() as usize, b.height() as usize);
+    if w == 0 || h == 0 {
+        return None;
+    }
+    let mut mask = vec![0u8; w * h];
+    outlined.draw(|x, y, c| {
+        let i = y as usize * w + x as usize;
+        if i < mask.len() {
+            mask[i] = (c.clamp(0.0, 1.0) * 255.0).round() as u8;
+        }
+    });
+    Some(Glyph { x: b.min.x as i32, y: b.min.y as i32, w, h, mask })
 }
 
 /// Blend an 8-bit coverage mask of `color` into a premultiplied RGBA pixmap.
@@ -227,9 +271,9 @@ fn blend_mask(pm: &mut Pixmap, x: i32, y: i32, w: usize, h: usize, mask: &[u8], 
 fn candidates(w: Weight) -> Vec<std::path::PathBuf> {
     let dir = std::path::PathBuf::from(std::env::var_os("WINDIR").unwrap_or_else(|| "C:\\Windows".into())).join("Fonts");
     let names: &[&str] = match w {
-        Weight::Regular => &["segoeui.ttf", "arial.ttf"],
-        Weight::Semibold => &["seguisb.ttf", "segoeui.ttf", "arial.ttf"],
-        Weight::Bold => &["segoeuib.ttf", "arialbd.ttf"],
+        Weight::Regular => &["SegUIVar.ttf", "segoeui.ttf", "arial.ttf"],
+        Weight::Semibold => &["SegUIVar.ttf", "seguisb.ttf", "segoeui.ttf", "arial.ttf"],
+        Weight::Bold => &["SegUIVar.ttf", "segoeuib.ttf", "arialbd.ttf"],
     };
     names.iter().map(|n| dir.join(n)).collect()
 }
@@ -247,8 +291,8 @@ fn candidates(w: Weight) -> Vec<std::path::PathBuf> {
     if let Ok(out) = std::process::Command::new("fc-match").args(["-f", "%{file}", pattern]).output() {
         if out.status.success() {
             let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
-            // fontdue reads TrueType/OpenType but not variable-font instances or .pcf bitmaps.
-            if p.ends_with(".ttf") || p.ends_with(".otf") {
+            // TrueType/OpenType only (not .pcf bitmap fonts).
+            if p.ends_with(".ttf") || p.ends_with(".otf") || p.ends_with(".ttc") {
                 v.push(PathBuf::from(p));
             }
         }

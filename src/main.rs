@@ -60,3 +60,32 @@ fn main() {
     #[cfg(target_os = "linux")]
     linux::run();
 }
+
+#[cfg(test)]
+mod icon_file {
+    /// `cargo test write_icon_file -- --ignored` regenerates assets/tabwheel.ico (PNG-compressed entries).
+    #[test]
+    #[ignore]
+    fn write_icon_file() {
+        let sizes = [16u32, 20, 24, 32, 40, 48, 64, 128, 256];
+        let pngs: Vec<Vec<u8>> = sizes.iter().map(|&s| super::tray_icon(s).encode_png().unwrap()).collect();
+        let mut ico = Vec::new();
+        ico.extend_from_slice(&[0, 0, 1, 0]);
+        ico.extend_from_slice(&(sizes.len() as u16).to_le_bytes());
+        let mut offset = 6 + 16 * sizes.len() as u32;
+        for (s, png) in sizes.iter().zip(&pngs) {
+            let b = if *s >= 256 { 0 } else { *s as u8 };
+            ico.extend_from_slice(&[b, b, 0, 0]);
+            ico.extend_from_slice(&1u16.to_le_bytes());
+            ico.extend_from_slice(&32u16.to_le_bytes());
+            ico.extend_from_slice(&(png.len() as u32).to_le_bytes());
+            ico.extend_from_slice(&offset.to_le_bytes());
+            offset += png.len() as u32;
+        }
+        for png in &pngs {
+            ico.extend_from_slice(png);
+        }
+        std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/tabwheel.ico"), ico).unwrap();
+        std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/tabwheel.png"), &pngs[sizes.len() - 1]).unwrap();
+    }
+}
