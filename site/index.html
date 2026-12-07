@@ -302,6 +302,7 @@
               Linux (X11)
             </a>
             <p class="dl-alt"><span data-release-size-linux>Linux: 64-bit, X11 sessions</span> · <a href="https://github.com/JoshuaSayo/tabwheel#linux">Linux setup</a></p>
+            <p class="dl-alt dl-verify" data-verify hidden>SHA-256 <code data-verify-sum></code> · <a data-verify-vt href="https://www.virustotal.com/">VirusTotal scan</a> · <a href="https://github.com/JoshuaSayo/tabwheel#check-your-download">How to check</a></p>
             <p class="dl-alt"><a href="https://github.com/JoshuaSayo/tabwheel/releases">All releases and notes</a> · <a href="https://github.com/JoshuaSayo/tabwheel#build-from-source">Build it from source</a></p>
           </div>
           <ol class="dl-steps">
@@ -354,14 +355,15 @@
           <details>
             <summary>Is it safe? Why does Windows warn me?</summary>
             <p>SmartScreen warns about any new app that isn't code-signed, which costs indie developers hundreds a year. TabWheel is built by GitHub Actions from the public source, doesn't need admin rights, and only goes online to look for its own updates on GitHub. Click <b>More info</b> → <b>Run anyway</b> to start it.</p>
+            <p>Every release lists each file's SHA-256 checksum and links to its VirusTotal scan, and the download section above shows them for the current version. One or two lesser-known engines sometimes flag unsigned apps that hook the keyboard and capture the screen, which is what an Alt+Tab replacement has to do. Those are false positives, and they get reported.</p>
           </details>
           <details>
             <summary>Does it work in games?</summary>
-            <p>In borderless and windowed games, yes. Exclusive-fullscreen games can't be drawn over by any app, so Windows' own switcher shows there instead.</p>
+            <p>Yes. Borderless and windowed games get the wheel right over the game. A game in exclusive fullscreen can't be drawn over by any app, so TabWheel minimizes it first, like Windows' own Alt+Tab does, and <kbd>Esc</kbd> takes you straight back in. You can turn that off in the settings.</p>
           </details>
           <details>
             <summary>Sometimes I still get the normal Alt+Tab. Why?</summary>
-            <p>When the window you're in runs as administrator, Windows doesn't pass its keystrokes to normal apps. Run TabWheel as administrator if you want the wheel there too. The lock screen, Ctrl+Alt+Del and UAC prompts are off limits to every app.</p>
+            <p>When the window you're in runs as administrator, Windows doesn't pass its keystrokes to normal apps. Turn on <b>Run as administrator</b> in TabWheel's settings: Windows asks once, and from then on the wheel works there too, with no prompt at each start. The lock screen, Ctrl+Alt+Del and UAC prompts are off limits to every app.</p>
           </details>
           <details>
             <summary>Can I change how it looks and moves?</summary>

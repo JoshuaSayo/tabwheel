@@ -1,5 +1,6 @@
 //! Windows 10/11: keyboard hook, overlay windows, tray icon, virtual desktops.
 
+mod admin;
 mod desktops;
 mod hook;
 mod native;
@@ -15,7 +16,7 @@ use crate::session::{Command, IconSource, Session};
 use crate::settings::{self, Settings};
 use crate::sounds::{self, Sound};
 use crate::text::Fonts;
-use crate::ui::{Action, Env, Input, UpdateState};
+use crate::ui::{Action, AdminState, Env, Input, UpdateState};
 use crate::update::{self, Release};
 use crate::wheel::{Icon, WheelItem};
 use desktops::VirtualDesktops;
@@ -38,6 +39,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 /// The hidden window that receives hook commands, tray clicks and timers.
 pub static CONTROLLER: AtomicIsize = AtomicIsize::new(0);
+/// The single-instance mutex while this copy holds it.
+static MUTEX: AtomicIsize = AtomicIsize::new(0);
 
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN_VALUE: &str = "TabWheel";
@@ -47,6 +50,9 @@ const TIMER_UPDATE: usize = 2;
 const WM_APP_UPDATE: u32 = WM_APP + 3;
 /// Another copy was started: show the settings window.
 const WM_APP_SHOW_SETTINGS: u32 = WM_APP + 4;
+/// Turning "Run as administrator" on or off finished on the worker thread.
+const WM_APP_ADMIN: u32 = WM_APP + 5;
+const MUTEX_NAME: &str = r"Local\TabWheel.SingleInstance";
 const CONTROLLER_CLASS: &str = "TabWheelController";
 const CHECK_EVERY_MS: u32 = 24 * 60 * 60 * 1000;
 
@@ -99,15 +105,30 @@ struct App {
     pending_install: Option<(Release, Vec<u8>)>,
     /// The last balloon was "update available": clicking it opens the Updates section.
     balloon_is_update: bool,
+    /// "Run as administrator" is being turned on or off.
+    admin_busy: bool,
+    /// Shown under the "Run as administrator" switch (an error, say).
+    admin_note: String,
+    admin_tx: mpsc::Sender<(bool, Result<(), String>)>,
+    admin_rx: mpsc::Receiver<(bool, Result<(), String>)>,
+    /// The game we minimized out of exclusive fullscreen to show the wheel; cancelling goes back.
+    fullscreen_game: Option<HWND>,
 }
 
 pub fn run() {
-    let updated = std::env::args().any(|a| a == "--updated");
+    let args: Vec<String> = std::env::args().collect();
+    // Run by the UAC prompt to set up or remove "Run as administrator"; see admin.rs.
+    if let Some(i) = args.iter().position(|a| a == "--admin-task") {
+        std::process::exit(admin::helper(&args[i + 1..]));
+    }
+    let updated = args.iter().any(|a| a == "--updated");
+    // Started by the "Run as administrator" task, right after the normal copy stepped aside.
+    let elevated_start = args.iter().any(|a| a == "--elevated");
     unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        let name = wide(r"Local\TabWheel.SingleInstance");
-        // Right after an update the old copy may still be exiting: wait for it (up to 15 s).
-        let tries = if updated { 75 } else { 1 };
+        let name = wide(MUTEX_NAME);
+        // Right after an update or a switch-over the old copy may still be exiting: wait for it (up to 15 s).
+        let tries = if updated || elevated_start { 75 } else { 1 };
         let mut mutex = std::ptr::null_mut();
         for i in 0..tries {
             mutex = CreateMutexW(std::ptr::null(), 1, name.as_ptr());
@@ -135,6 +156,7 @@ pub fn run() {
             }
             return;
         }
+        MUTEX.store(mutex as isize, Ordering::SeqCst);
         CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32);
     }
     if updated {
@@ -142,6 +164,16 @@ pub fn run() {
     }
 
     let settings = Settings::load();
+    // "Run as administrator" is on, but this is the normal copy: start the administrator one and step aside.
+    let mut admin_failed = false;
+    // (Not if the task itself started this copy without rights, or it would start itself forever.)
+    if settings.run_as_admin && !admin::is_elevated() && !elevated_start {
+        if hand_off_to_admin() {
+            return;
+        }
+        admin_failed = true;
+        settings::log_error("couldn't start the administrator copy");
+    }
     sounds::set_enabled(settings.sounds);
     sounds::set_volume(settings.volume);
     hook::ENABLED.store(settings.enabled, Ordering::SeqCst);
@@ -153,10 +185,15 @@ pub fn run() {
     let hwnd = create_controller();
     CONTROLLER.store(hwnd as isize, Ordering::SeqCst);
     TASKBAR_CREATED.set(unsafe { RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()) });
+    // An administrator copy only gets these from normal apps (Explorer, a second TabWheel) if it says so.
+    for msg in [WM_APP_SHOW_SETTINGS, tray::WM_TRAY, TASKBAR_CREATED.get()] {
+        unsafe { ChangeWindowMessageFilterEx(hwnd, msg, MSGFLT_ALLOW, std::ptr::null_mut()) };
+    }
 
     // Create every window we'll need up front so the first Alt+Tab is instant.
     let overlays: Vec<Overlay> = (0..native::screens().len().max(1)).map(|_| Overlay::new()).collect();
     let (update_tx, update_rx) = mpsc::channel();
+    let (admin_tx, admin_rx) = mpsc::channel();
 
     let app = App {
         hwnd,
@@ -182,6 +219,11 @@ pub fn run() {
         update_rx,
         pending_install: None,
         balloon_is_update: false,
+        admin_busy: false,
+        admin_note: if admin_failed { "Couldn't start as administrator. Turn this off and on to fix it.".into() } else { String::new() },
+        admin_tx,
+        admin_rx,
+        fullscreen_game: None,
     };
     APP.with(|a| *a.borrow_mut() = Some(app));
 
@@ -190,10 +232,15 @@ pub fn run() {
         native::message_box(&e);
         return;
     }
+    let reopen_settings = take_reopen_marker();
     with_app(|a| {
         let welcome = a.session.settings.needs_setup();
         a.tray.add();
-        if updated {
+        if reopen_settings {
+            a.open_settings(false, false); // after switching to or from "Run as administrator"
+        } else if admin_failed {
+            a.tray.balloon("TabWheel couldn't start as administrator", "It's running normally. Click here to open the settings.");
+        } else if updated {
             a.tray.balloon(&format!("TabWheel is updated to {}", update::CURRENT), "Click the tray icon for settings.");
         } else if welcome {
             a.open_settings(true, false);
@@ -287,11 +334,8 @@ unsafe extern "system" fn controller_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             } else if event == WM_LBUTTONUP {
                 with_app(|a| a.open_settings(false, false));
             } else if event == tray::NIN_BALLOONUSERCLICK {
-                with_app(|a| {
-                    if a.balloon_is_update {
-                        a.open_settings(false, true);
-                    }
-                });
+                // Any of our notifications: open the settings (at Updates for an update).
+                with_app(|a| a.open_settings(false, a.balloon_is_update));
             }
             0
         }
@@ -301,6 +345,10 @@ unsafe extern "system" fn controller_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         }
         WM_APP_SHOW_SETTINGS => {
             with_app(|a| a.open_settings(false, false));
+            0
+        }
+        WM_APP_ADMIN => {
+            with_app(|a| a.on_admin_done());
             0
         }
         WM_TIMER if wp == TIMER_UPDATE => {
@@ -343,18 +391,88 @@ fn startup_enabled() -> bool {
 }
 
 fn startup_command() -> String {
-    format!("\"{}\"", native::exe_path())
+    format!("\"{}\"", startup_target())
+}
+
+/// What signing in should start: this exe, or for the administrator copy, the normal copy that
+/// hands over to it (the Program Files copy is only ever started by the task).
+fn startup_target() -> String {
+    if admin::is_elevated() {
+        if let Some(l) = admin::launcher() {
+            return l;
+        }
+    }
+    native::exe_path()
 }
 
 /// If start-with-Windows is on but points at another copy (an older version, or this exe before it
 /// was moved), point it at this one, so logging in starts the version you're running.
 fn refresh_startup_path() {
+    if admin::is_elevated() {
+        return; // the administrator copy leaves the entry pointing at the normal copy
+    }
     if let Some(current) = native::reg_get_string(RUN_KEY, RUN_VALUE) {
         let wanted = startup_command();
         if !current.trim().eq_ignore_ascii_case(&wanted) {
             native::reg_set_string(RUN_KEY, RUN_VALUE, &wanted);
         }
     }
+}
+
+fn release_mutex() {
+    let m = MUTEX.swap(0, Ordering::SeqCst);
+    if m != 0 {
+        unsafe { CloseHandle(m as HANDLE) };
+    }
+}
+
+/// Take the single-instance mutex again. False if another copy has it now.
+fn take_mutex() -> bool {
+    unsafe {
+        let name = wide(MUTEX_NAME);
+        let m = CreateMutexW(std::ptr::null(), 1, name.as_ptr());
+        if m.is_null() {
+            return false;
+        }
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            CloseHandle(m);
+            return false;
+        }
+        MUTEX.store(m as isize, Ordering::SeqCst);
+        true
+    }
+}
+
+/// Start the administrator copy through its task and step aside. True if it's running; then this
+/// copy should exit. False if it didn't start; this copy carries on (and holds the mutex again).
+fn hand_off_to_admin() -> bool {
+    if !admin::task_ready() {
+        return false;
+    }
+    admin::remember_launcher();
+    release_mutex();
+    if admin::start_task() && admin::wait_for_other(CONTROLLER_CLASS, 10) {
+        return true;
+    }
+    // Late, but it did start after all: it has the mutex.
+    !take_mutex()
+}
+
+/// Set when switching to or from the administrator copy, so the new copy opens the settings again.
+fn reopen_marker() -> std::path::PathBuf {
+    settings::folder().join("reopen-settings")
+}
+
+fn set_reopen_marker() {
+    let _ = std::fs::create_dir_all(settings::folder());
+    let _ = std::fs::write(reopen_marker(), b"");
+}
+
+fn take_reopen_marker() -> bool {
+    let p = reopen_marker();
+    let fresh = std::fs::metadata(&p).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().map_or(true, |e| e.as_secs() < 120));
+    let _ = std::fs::remove_file(&p);
+    fresh
 }
 
 fn set_startup(on: bool) {
@@ -446,7 +564,13 @@ impl App {
     // ---------- settings window ----------
 
     fn ui_env(&self) -> Env {
-        Env { startup: self.startup, startup_label: "Start with Windows", update: self.update.clone() }
+        Env {
+            startup: self.startup,
+            startup_label: "Start with Windows",
+            update: self.update.clone(),
+            admin: Some(AdminState { on: self.session.settings.run_as_admin, busy: self.admin_busy, note: self.admin_note.clone() }),
+            games: true,
+        }
     }
 
     fn open_settings(&mut self, welcome: bool, show_updates: bool) {
@@ -504,6 +628,7 @@ impl App {
                     set_startup(on);
                     self.startup = startup_enabled();
                 }
+                Action::SetAdmin(on) => self.set_admin(on),
                 Action::CheckForUpdates => self.check_updates(true),
                 Action::InstallUpdate => self.download_update(),
                 Action::SkipUpdate => {
@@ -541,6 +666,83 @@ impl App {
             self.session.settings.save();
         }
         self.settings_redraw();
+    }
+
+    // ---------- run as administrator ----------
+
+    fn set_admin(&mut self, on: bool) {
+        if self.admin_busy {
+            return;
+        }
+        self.admin_busy = true;
+        self.admin_note.clear();
+        let parent = self.settings_win.as_ref().map_or(0, |w| w.hwnd as isize);
+        let hwnd = self.hwnd as isize;
+        let tx = self.admin_tx.clone();
+        std::thread::spawn(move || {
+            let r = if !on && !admin::is_elevated() && !admin::task_exists() {
+                Ok(()) // nothing was set up, so nothing to remove (and no prompt)
+            } else {
+                admin::setup(if on { admin::Op::Install } else { admin::Op::Uninstall }, parent as HWND)
+            };
+            let _ = tx.send((on, r));
+            unsafe { PostMessageW(hwnd as HWND, WM_APP_ADMIN, 0, 0) };
+        });
+        self.settings_redraw();
+    }
+
+    fn on_admin_done(&mut self) {
+        while let Ok((on, r)) = self.admin_rx.try_recv() {
+            self.admin_busy = false;
+            match r {
+                Err(e) => {
+                    settings::log_error(&format!("run as administrator: {e}"));
+                    self.admin_note = e;
+                }
+                Ok(()) => {
+                    self.session.settings.run_as_admin = on;
+                    self.session.settings.save();
+                    if on && !admin::is_elevated() {
+                        self.switch_to_admin();
+                        return;
+                    }
+                    if !on && admin::is_elevated() && admin::launcher().is_some() {
+                        self.switch_to_normal();
+                        return;
+                    }
+                }
+            }
+        }
+        self.settings_redraw();
+    }
+
+    /// Set up: hand over to the administrator copy, which opens the settings again.
+    fn switch_to_admin(&mut self) {
+        set_reopen_marker();
+        self.close_settings();
+        if hand_off_to_admin() {
+            unsafe { PostQuitMessage(0) };
+            return;
+        }
+        let _ = std::fs::remove_file(reopen_marker());
+        self.admin_note = "Set up, but the administrator copy didn't start. Turn this off and on to try again.".into();
+        self.open_settings(false, false);
+    }
+
+    /// Turned off in the administrator copy: start the normal copy again and exit.
+    fn switch_to_normal(&mut self) {
+        let Some(target) = admin::launcher() else { return };
+        set_reopen_marker();
+        self.close_settings();
+        release_mutex();
+        if admin::open_unelevated(&target) {
+            unsafe { PostQuitMessage(0) };
+            return;
+        }
+        let _ = std::fs::remove_file(reopen_marker());
+        take_mutex();
+        self.admin_note = "Turned off. Restart TabWheel to run it normally.".into();
+        self.open_settings(false, false);
     }
 
     // ---------- updates ----------
@@ -640,7 +842,13 @@ impl App {
             Command::Open => self.open_wheel(false),
             Command::OpenReverse => self.open_wheel(true),
             Command::Commit => self.commit(),
-            Command::Cancel => self.close(),
+            Command::Cancel => {
+                self.close();
+                // Cancelled over a game we minimized: put it back (and back in fullscreen).
+                if let Some(game) = self.fullscreen_game.take() {
+                    native::activate_window(game);
+                }
+            }
             _ if !self.open => {}
             Command::Next => self.session.wheel.step(1),
             Command::Prev => self.session.wheel.step(-1),
@@ -681,6 +889,19 @@ impl App {
                 self.equip(item);
             }
             return;
+        }
+
+        // Nothing can draw over a game in exclusive fullscreen, so step out of it first, the way
+        // Windows' own Alt+Tab does. The window list was read above, with the game first.
+        self.fullscreen_game = None;
+        let mut screens = screens;
+        if self.session.settings.fullscreen_games && native::exclusive_fullscreen() {
+            let game = unsafe { GetForegroundWindow() };
+            if !game.is_null() {
+                native::leave_fullscreen(game);
+                self.fullscreen_game = Some(game);
+                screens = native::screens(); // the game may have changed the resolution
+            }
         }
 
         let (wheel_screen, dpi) = native::monitor_at_cursor();
@@ -763,6 +984,7 @@ impl App {
             return;
         }
         let item = self.session.wheel.selected_item().cloned();
+        self.fullscreen_game = None; // picking the game itself restores it; anything else leaves it minimized
         self.close();
         if let Some(item) = item {
             self.equip(item);

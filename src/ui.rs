@@ -58,6 +58,20 @@ pub struct Env {
     /// "Start with Windows" or "Start at login".
     pub startup_label: &'static str,
     pub update: UpdateState,
+    /// Windows only: the "Run as administrator" switch. None hides it.
+    pub admin: Option<AdminState>,
+    /// Windows only: show the "Fullscreen games" switch.
+    pub games: bool,
+}
+
+/// The "Run as administrator" switch's state.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct AdminState {
+    pub on: bool,
+    /// Waiting for the permission prompt or the switch-over.
+    pub busy: bool,
+    /// Replaces the switch's description (an error, say). Empty for the usual one.
+    pub note: String,
 }
 
 /// What the platform should do after an input.
@@ -66,6 +80,7 @@ pub enum Action {
     /// The settings were changed in place. `save`: write settings.json now (false mid-drag).
     Changed { save: bool },
     SetStartup(bool),
+    SetAdmin(bool),
     CheckForUpdates,
     InstallUpdate,
     SkipUpdate,
@@ -103,6 +118,8 @@ pub enum Key {
 enum Id {
     Startup,
     Enabled,
+    Admin,
+    Fullscreen,
     Sounds,
     Volume,
     Accent(u8),
@@ -263,6 +280,15 @@ impl SettingsUi {
         let changed = Action::Changed { save: true };
         match id {
             Id::Startup => out.push(Action::SetStartup(!env.startup)),
+            Id::Admin => {
+                if let Some(a) = env.admin.as_ref().filter(|a| !a.busy) {
+                    out.push(Action::SetAdmin(!a.on));
+                }
+            }
+            Id::Fullscreen => {
+                s.fullscreen_games = !s.fullscreen_games;
+                out.push(changed);
+            }
             Id::Enabled => {
                 s.enabled = !s.enabled;
                 out.push(changed);
@@ -500,6 +526,19 @@ impl SettingsUi {
         section(&mut p, &mut y, "GENERAL");
         toggle(&mut p, &mut y, &mut rows, Id::Startup, env.startup_label, "Open TabWheel automatically when you sign in", env.startup, true);
         toggle(&mut p, &mut y, &mut rows, Id::Enabled, "Replace Alt+Tab", "Turn off to get the normal switcher back", s.enabled, true);
+        if let Some(admin) = &env.admin {
+            let sub = if !admin.note.is_empty() {
+                admin.note.as_str()
+            } else if admin.busy {
+                "Switching over…"
+            } else {
+                "So it also works in apps and games run as admin"
+            };
+            toggle(&mut p, &mut y, &mut rows, Id::Admin, "Run as administrator", sub, admin.on, !admin.busy);
+        }
+        if env.games {
+            toggle(&mut p, &mut y, &mut rows, Id::Fullscreen, "Show over fullscreen games", "Minimizes a game in exclusive fullscreen first", s.fullscreen_games, true);
+        }
 
         section(&mut p, &mut y, "SOUND");
         toggle(&mut p, &mut y, &mut rows, Id::Sounds, "Click sounds", "Ticks as you move between apps", s.sounds, true);
@@ -1021,7 +1060,7 @@ mod tests {
     use super::*;
 
     fn env() -> Env {
-        Env { startup: false, startup_label: "Start with Windows", update: UpdateState::Idle }
+        Env { startup: false, startup_label: "Start with Windows", update: UpdateState::Idle, admin: Some(AdminState::default()), games: true }
     }
 
     fn rendered(ui: &mut SettingsUi, s: &Settings) {
@@ -1044,6 +1083,11 @@ mod tests {
         let mut s = Settings::default();
         rendered(&mut ui, &s);
         assert_eq!(click_on(&mut ui, Id::Startup, &mut s), vec![Action::SetStartup(true)]);
+        assert_eq!(click_on(&mut ui, Id::Admin, &mut s), vec![Action::SetAdmin(true)]);
+        assert_eq!(click_on(&mut ui, Id::Fullscreen, &mut s), vec![Action::Changed { save: true }]);
+        assert!(!s.fullscreen_games);
+        ui.handle(Input::Scroll(3.0), &mut s, &env());
+        rendered(&mut ui, &s);
         assert_eq!(click_on(&mut ui, Id::Sounds, &mut s), vec![Action::Changed { save: true }]);
         assert!(!s.sounds);
         // Volume is disabled while sounds are off.
@@ -1095,7 +1139,7 @@ mod tests {
                 ui.show_updates();
             }
             let mut pm = Pixmap::new((WIDTH * dpi) as u32, (HEIGHT * dpi) as u32).unwrap();
-            let env = Env { startup: true, startup_label: "Start with Windows", update };
+            let env = Env { startup: true, startup_label: "Start with Windows", update, admin: Some(AdminState::default()), games: true };
             ui.render(&mut pm, &mut fonts, dpi, &s, &env);
             pm.save_png(format!("{}/target/settings-{name}.png", env!("CARGO_MANIFEST_DIR"))).unwrap();
         }
