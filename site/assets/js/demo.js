@@ -1,13 +1,13 @@
-// The interactive demo: a pretend desktop with made-up apps, and the real wheel (ported from WheelControl.cs) on top.
+// The interactive demo uses fictional apps with the same controls as the desktop switcher.
 import { Wheel } from './wheel.js';
 import { ICONS, iconUrl } from './icons.js';
 
-const FLICK_RADIUS = 140; // DIPs, as in OverlayWindow.cs
+const FLICK_RADIUS = 140;
 const DEAD_ZONE = 26;
 
 export const APPS = {
-  orbit: { name: 'Orbit Browser', title: "TabWheel · Alt+Tab, but it's a weapon wheel", desk: 0, box: [140, 52, 800, 548] },
-  forge: { name: 'Forge Code', title: 'WheelControl.cs · tabwheel', desk: 0, box: [380, 96, 780, 520] },
+  orbit: { name: 'Orbit Browser', title: 'TabWheel · Alt+Tab, reloaded.', desk: 0, box: [140, 52, 800, 548] },
+  forge: { name: 'Forge Code', title: 'main.rs · tabwheel', desk: 0, box: [380, 96, 780, 520] },
   relay: { name: 'Relay', title: '#general · 3 new messages', desk: 0, box: [70, 270, 540, 400] },
   pulse: { name: 'Pulse Music', title: 'Lo-fi beats to switch windows to', desk: 0, box: [850, 64, 360, 330] },
   vault: { name: 'Vault Files', title: 'Downloads', desk: 0, box: [600, 330, 560, 350] },
@@ -102,7 +102,7 @@ export function initDemo(root, { sounds, live, reducedMotion = false } = {}) {
     v: { x: 0, y: 0 },
   };
 
-  const wheel = new Wheel({ accent: '#4FA3FF' });
+  const wheel = new Wheel({ accent: '#F97316' });
   const tabNames = () => [...DESKTOPS, 'Pinned'];
   const itemFor = (key) => ({ key, name: APPS[key].name, subtitle: APPS[key].title, icon: icons[key].canvas });
   const itemsFor = (tab) => (tab < DESKTOPS.length
@@ -424,6 +424,7 @@ export function initDemo(root, { sounds, live, reducedMotion = false } = {}) {
       tab: () => { hudTap('tab'); wheel.step(e.shiftKey ? -1 : 1); },
       arrowright: () => wheel.step(1), arrowdown: () => wheel.step(1),
       arrowleft: () => wheel.step(-1), arrowup: () => wheel.step(-1),
+      pageup: () => wheel.changePage(-1), pagedown: () => wheel.changePage(1),
       q: () => { hudTap('q'); switchTab(-1); }, e: () => { hudTap('e'); switchTab(1); },
       p: () => togglePin(), enter: () => { hudKey('alt', false); commit(); }, escape: () => { hudKey('alt', false); cancel(); },
     };

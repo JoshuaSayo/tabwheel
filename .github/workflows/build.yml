@@ -25,9 +25,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Rust toolchain
-        run: rustup toolchain install stable --profile minimal && rustup default stable
+        run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
       - name: Test
         run: cargo test --locked --release
+      - name: Clippy
+        run: cargo clippy --locked --release -- -D warnings
       - name: Build
         run: cargo build --locked --release
       - name: Collect
@@ -56,6 +58,11 @@ jobs:
       attestations: write
     steps:
       - uses: actions/checkout@v4
+      - name: Website build and tests
+        run: |
+          npm ci --prefix site --ignore-scripts
+          npm run build --prefix site
+          node --test tests/site.test.mjs
       - name: Build dependencies
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - name: Rust toolchain
