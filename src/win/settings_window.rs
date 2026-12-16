@@ -311,6 +311,10 @@ fn key(vk: u16) -> Option<Key> {
     Some(match vk {
         VK_ESCAPE => Key::Escape,
         VK_RETURN => Key::Enter,
+        VK_SPACE => Key::Space,
+        VK_TAB => Key::Tab { reverse: unsafe { GetKeyState(VK_SHIFT as i32) } < 0 },
+        VK_LEFT => Key::Left,
+        VK_RIGHT => Key::Right,
         VK_UP => Key::Up,
         VK_DOWN => Key::Down,
         VK_PRIOR => Key::PageUp,

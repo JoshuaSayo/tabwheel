@@ -14,12 +14,12 @@ mod tray;
 mod x11;
 
 use crate::gfx::Rect;
-use crate::session::{IconSource, Session};
+use crate::session::{Command, IconSource, Session};
 use crate::settings::{self, Settings};
 use crate::sounds::{self, Sound};
 use crate::text::Fonts;
 use crate::ui::{Action, Env, Input, UpdateState};
-use crate::update::{self, Release};
+use crate::update;
 use crate::wheel::{Icon, WheelItem};
 use overlay::Overlay;
 use settings_window::SettingsWindow;
@@ -255,7 +255,7 @@ fn notify_update(version: String, tx: mpsc::Sender<TrayCmd>, wake: UnixStream) {
             .output();
         let cmd = match out {
             Ok(o) if o.status.success() => match String::from_utf8_lossy(&o.stdout).trim() {
-                "update" => Some(TrayCmd::InstallUpdate),
+                "update" => Some(TrayCmd::InstallUpdate(version)),
                 "default" => Some(TrayCmd::ShowUpdate),
                 _ => None,
             },
@@ -305,10 +305,9 @@ struct App {
     wake: UnixStream,
     settings_win: Option<SettingsWindow>,
     update: UpdateState,
-    available: Option<Release>,
     update_tx: mpsc::Sender<update::Event>,
     update_rx: mpsc::Receiver<update::Event>,
-    pending_install: Option<(Release, Vec<u8>)>,
+    pending_install: Option<Vec<u8>>,
     next_check: Instant,
 }
 
@@ -356,7 +355,6 @@ impl App {
             wake,
             settings_win: None,
             update: UpdateState::Idle,
-            available: None,
             update_tx,
             update_rx,
             pending_install: None,
@@ -377,7 +375,7 @@ impl App {
     fn sync_tray(&self) {
         if let Some(t) = &self.tray {
             let (enabled, sounds, autostart, update) =
-                (self.enabled, self.session.settings.sounds, apps::autostart_enabled(), self.available.as_ref().map(|r| r.version.clone()));
+                (self.enabled, self.session.settings.sounds, apps::autostart_enabled(), self.update.available().map(|r| r.version.clone()));
             t.update(move |t| {
                 t.enabled = enabled;
                 t.sounds = sounds;
@@ -447,10 +445,10 @@ impl App {
                 }
                 Action::SetAdmin(_) => {} // Windows only; the switch isn't shown here
                 Action::CheckForUpdates => self.check_updates(true),
-                Action::InstallUpdate => self.download_update(),
+                Action::InstallUpdate => self.download_update(false),
                 Action::SkipUpdate => {
-                    if let Some(r) = self.available.take() {
-                        self.session.settings.skipped_version = r.version;
+                    if let Some(r) = self.update.available() {
+                        self.session.settings.skipped_version = r.version.clone();
                         self.session.settings.save();
                     }
                     self.update = UpdateState::Idle;
@@ -501,24 +499,23 @@ impl App {
     // ---------- updates ----------
 
     fn check_updates(&mut self, manual: bool) {
-        if matches!(self.update, UpdateState::Checking | UpdateState::Downloading { .. }) {
+        if !self.update.begin_check() {
             return;
         }
-        if manual {
-            self.update = UpdateState::Checking;
-            self.settings_redraw();
+        self.sync_tray();
+        if let Err(e) = update::spawn_check(manual, self.update_tx.clone(), self.waker()) {
+            self.update_failed(e.to_string());
         }
-        update::spawn_check(manual, self.update_tx.clone(), self.waker());
+        self.settings_redraw();
     }
 
-    fn download_update(&mut self) {
-        let Some(r) = self.available.clone() else { return };
-        if matches!(self.update, UpdateState::Downloading { .. }) {
-            return;
+    fn download_update(&mut self, automatic: bool) {
+        let Some(r) = self.update.begin_download(automatic) else { return };
+        self.sync_tray();
+        if let Err(e) = update::spawn_download(r, self.update_tx.clone(), self.waker()) {
+            self.update_failed(e.to_string());
         }
-        self.update = UpdateState::Downloading { version: r.version.clone() };
         self.settings_redraw();
-        update::spawn_download(r, self.update_tx.clone(), self.waker());
     }
 
     fn on_update_events(&mut self) {
@@ -526,57 +523,40 @@ impl App {
         while let Ok(ev) = self.update_rx.try_recv() {
             any = true;
             match ev {
-                update::Event::Checked { manual, result } => match result {
-                    Ok(Some(r)) => {
-                        if !manual && r.version == self.session.settings.skipped_version {
-                            self.update = UpdateState::Idle;
-                            continue;
+                update::Event::Checked { manual, result } => match self.update.checked(manual, result, &self.session.settings) {
+                    update::Next::None => {}
+                    update::Next::Download => self.download_update(true),
+                    update::Next::Notify(version) => {
+                        if let Ok(wake) = self.wake.try_clone() {
+                            notify_update(version, self.tray_tx.clone(), wake);
                         }
-                        self.update = UpdateState::Available { version: r.version.clone(), notes: r.notes.clone() };
-                        self.available = Some(r.clone());
-                        self.sync_tray();
-                        if !manual && self.session.settings.install_updates_automatically {
-                            self.download_update();
-                        } else if !manual {
-                            let wake = self.wake.try_clone();
-                            if let Ok(wake) = wake {
-                                notify_update(r.version.clone(), self.tray_tx.clone(), wake);
-                            }
-                        }
-                    }
-                    Ok(None) => self.update = UpdateState::UpToDate,
-                    Err(e) => {
-                        settings::log_error(&format!("update check: {e}"));
-                        self.update = if manual { UpdateState::Failed(e) } else { UpdateState::Idle };
                     }
                 },
-                update::Event::Downloaded { release, result } => match result {
-                    Ok(bytes) => {
-                        if self.open {
-                            self.pending_install = Some((release, bytes));
-                        } else {
-                            self.install(release, bytes);
-                        }
-                    }
+                update::Event::Downloaded(result) => match result {
+                    Ok(bytes) if self.open => self.pending_install = Some(bytes),
+                    Ok(bytes) => self.install(bytes),
                     Err(e) => self.update_failed(e),
                 },
             }
         }
         if any {
+            self.sync_tray();
             self.settings_redraw();
         }
     }
 
-    fn install(&mut self, release: Release, bytes: Vec<u8>) {
+    fn install(&mut self, bytes: Vec<u8>) {
+        if !self.update.can_install(&self.session.settings) {
+            self.update = UpdateState::Idle;
+            self.settings_redraw();
+            return;
+        }
         match install_binary(&bytes) {
             Ok(()) => {
                 self.close_settings();
                 self.quit = true; // the new copy is waiting for our socket
             }
-            Err(e) => {
-                self.available = Some(release);
-                self.update_failed(e);
-            }
+            Err(e) => self.update_failed(e),
         }
     }
 
@@ -730,7 +710,11 @@ impl App {
             }
             TrayCmd::OpenSettings => self.open_settings(false, false),
             TrayCmd::ShowUpdate => self.open_settings(false, true),
-            TrayCmd::InstallUpdate => self.download_update(),
+            TrayCmd::InstallUpdate(version) => {
+                if self.update.available().is_some_and(|r| r.version == version) {
+                    self.download_update(false);
+                }
+            }
             TrayCmd::Exit => self.quit = true,
         }
     }
@@ -766,7 +750,8 @@ impl App {
             }
             Event::KeyPress(e) if e.event == win && !self.open => {
                 self.x.time = e.time;
-                if let Some(k) = settings_window::key(self.x.keysym(e.detail)) {
+                let shift = u16::from(e.state) & u16::from(ModMask::SHIFT) != 0;
+                if let Some(k) = settings_window::key(self.x.keysym(e.detail), shift) {
                     self.settings_input(Input::Key(k));
                 }
             }
@@ -860,6 +845,8 @@ impl App {
             XK_P => self.session.toggle_pin(icons),
             XK_LEFT | XK_UP => self.session.wheel.step(-1),
             XK_RIGHT | XK_DOWN => self.session.wheel.step(1),
+            XK_PAGE_UP => self.session.wheel.change_page(-1),
+            XK_PAGE_DOWN => self.session.wheel.change_page(1),
             _ => {}
         }
     }
@@ -887,11 +874,12 @@ impl App {
 
         let monitors = self.x.monitors();
         self.load(&monitors);
+        self.session.begin(reverse, monitors.len() > 1, &mut Icons(&mut self.list));
 
         // Quick tap (Alt already released): behave like classic Alt+Tab and jump to the previous window.
         if !self.x.alt_down() {
             self.ungrab_input();
-            if let Some(item) = self.session.quick_pick(reverse, &mut Icons(&mut self.list)) {
+            if let Some(item) = self.session.selection_for(Command::Commit) {
                 self.equip(item);
             }
             return;
@@ -930,7 +918,6 @@ impl App {
         }
         self.shown = others.len() + 1;
 
-        self.session.begin(reverse, monitors.len() > 1, &mut Icons(&mut self.list));
         let size = self.session.wheel.canvas_size(self.dpi);
         self.canvas = Pixmap::new(size, size);
 
@@ -988,7 +975,7 @@ impl App {
         if !self.open {
             return;
         }
-        let item = self.session.wheel.selected_item().cloned();
+        let item = self.session.selection_for(Command::Commit);
         self.close();
         if let Some(item) = item {
             self.equip(item);
@@ -1008,8 +995,8 @@ impl App {
         self.canvas = None;
         self.x.warp(self.saved_cursor.0, self.saved_cursor.1);
         self.ungrab_input();
-        if let Some((r, bytes)) = self.pending_install.take() {
-            self.install(r, bytes);
+        if let Some(bytes) = self.pending_install.take() {
+            self.install(bytes);
         }
     }
 

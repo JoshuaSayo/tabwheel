@@ -40,16 +40,7 @@ const ANIMATIONS: [(Animation, &str); 5] =
     [(Animation::Pop, "Pop"), (Animation::Fade, "Fade"), (Animation::Zoom, "Zoom"), (Animation::Spin, "Spin"), (Animation::None, "None")];
 const HIGHLIGHTS: [(Highlight, &str); 2] = [(Highlight::Slide, "Slide"), (Highlight::Snap, "Snap")];
 
-/// Where the update check stands, as shown in the Updates section.
-#[derive(Clone, Debug, PartialEq)]
-pub enum UpdateState {
-    Idle,
-    Checking,
-    UpToDate,
-    Available { version: String, notes: String },
-    Downloading { version: String },
-    Failed(String),
-}
+pub use crate::update::UpdateState;
 
 /// Things the window shows but doesn't own.
 pub struct Env {
@@ -106,6 +97,10 @@ pub enum Input {
 pub enum Key {
     Escape,
     Enter,
+    Space,
+    Tab { reverse: bool },
+    Left,
+    Right,
     Up,
     Down,
     PageUp,
@@ -161,6 +156,9 @@ pub struct SettingsUi {
     hover: Option<Id>,
     pressed: Option<Id>,
     hits: Vec<(Id, Area)>,
+    /// Enabled controls in reading order, including rows outside the scroll viewport.
+    controls: Vec<(Id, Area)>,
+    focus: Option<Id>,
     /// Slider tracks: (id, left, right) in logical x.
     tracks: Vec<(Id, f32, f32)>,
     updates_y: f32,
@@ -178,6 +176,8 @@ impl SettingsUi {
             hover: None,
             pressed: None,
             hits: Vec::new(),
+            controls: Vec::new(),
+            focus: None,
             tracks: Vec::new(),
             updates_y: 0.0,
             scroll_to_updates: false,
@@ -187,6 +187,7 @@ impl SettingsUi {
 
     /// Scroll the Updates section into view on the next render.
     pub fn show_updates(&mut self) {
+        self.focus = None;
         self.scroll_to_updates = true;
     }
 
@@ -209,7 +210,60 @@ impl SettingsUi {
     }
 
     fn scroll_by(&mut self, d: f32) {
+        self.focus = None;
         self.scroll = (self.scroll + d).clamp(0.0, self.max_scroll());
+    }
+
+    fn focus_next(&mut self, reverse: bool, s: &Settings) {
+        // One Tab stop per group. Left and Right move within the group.
+        let stop = |id: Id| match id {
+            Id::Accent(i) => i as usize == SWATCHES.iter().position(|c| hex(c) == s.accent_rgb()).unwrap_or(0),
+            Id::Background(i) => BACKGROUNDS[i as usize].0 == s.background,
+            Id::Animation(i) => ANIMATIONS[i as usize].0 == s.animation,
+            Id::Highlight(i) => HIGHLIGHTS[i as usize].0 == s.highlight,
+            _ => true,
+        };
+        let mut stops = self.controls.iter().copied().filter(|(id, _)| stop(*id)).collect::<Vec<_>>();
+        if reverse {
+            stops.reverse();
+        }
+        let next = stops.iter().position(|(id, _)| Some(*id) == self.focus).map_or(0, |i| i + 1);
+        let Some(&(id, a)) = stops.get(next).or_else(|| stops.first()) else { return };
+        self.focus = Some(id);
+        if !matches!(id, Id::OpenFile | Id::Primary) {
+            // Leave room for the label above a slider or a row of choices.
+            let top = a.y - 40.0;
+            let bottom = a.y + a.h + 8.0 - (HEIGHT - FOOTER_H);
+            self.scroll = self.scroll.max(bottom).min(top).clamp(0.0, self.max_scroll());
+        }
+    }
+
+    fn adjust_focused(&mut self, forward: bool, s: &mut Settings, env: &Env, out: &mut Vec<Action>) {
+        let Some(id) = self.focus else { return };
+        if is_slider(id) {
+            let step = slider_spec(id).step;
+            let value = slider_value(id, s) + if forward { step } else { -step };
+            if self.set_slider(id, value, s) {
+                out.push(Action::Changed { save: true });
+                if id == Id::Volume {
+                    out.push(Action::PlayTick);
+                }
+            }
+            return;
+        }
+        let adjacent = |i: u8, n: usize| {
+            let n = n as u8;
+            (i + if forward { 1 } else { n - 1 }) % n
+        };
+        let next = match id {
+            Id::Accent(i) => Id::Accent(adjacent(i, SWATCHES.len())),
+            Id::Background(i) => Id::Background(adjacent(i, BACKGROUNDS.len())),
+            Id::Animation(i) => Id::Animation(adjacent(i, ANIMATIONS.len())),
+            Id::Highlight(i) => Id::Highlight(adjacent(i, HIGHLIGHTS.len())),
+            _ => return,
+        };
+        self.focus = Some(next);
+        self.activate(next, s, env, out);
     }
 
     /// Handle one input. Returns what the platform should do; changes to `settings` are made here.
@@ -229,6 +283,7 @@ impl SettingsUi {
                 }
             }
             Input::Down(x, y) => {
+                self.focus = None;
                 self.mouse = (x, y);
                 let id = self.hit(x, y).filter(|id| enabled(*id, settings));
                 self.pressed = id;
@@ -264,13 +319,24 @@ impl SettingsUi {
             }
             Input::Key(k) => match k {
                 Key::Escape => out.push(Action::Close),
-                Key::Enter => self.activate(Id::Primary, settings, env, &mut out),
+                Key::Tab { reverse } => self.focus_next(reverse, settings),
+                Key::Enter | Key::Space => {
+                    if let Some(id) = self.focus {
+                        self.activate(id, settings, env, &mut out);
+                    } else if k == Key::Enter {
+                        out.push(Action::Close);
+                    }
+                }
+                Key::Left | Key::Right => self.adjust_focused(k == Key::Right, settings, env, &mut out),
+                Key::Up | Key::Down if self.focus.is_some_and(is_slider) => {
+                    self.adjust_focused(k == Key::Up, settings, env, &mut out);
+                }
                 Key::Up => self.scroll_by(-56.0),
                 Key::Down => self.scroll_by(56.0),
                 Key::PageUp => self.scroll_by(-(HEIGHT - FOOTER_H - 60.0)),
                 Key::PageDown => self.scroll_by(HEIGHT - FOOTER_H - 60.0),
-                Key::Home => self.scroll = 0.0,
-                Key::End => self.scroll = self.max_scroll(),
+                Key::Home => self.scroll_by(-self.max_scroll()),
+                Key::End => self.scroll_by(self.max_scroll()),
             },
         }
         out
@@ -328,7 +394,7 @@ impl SettingsUi {
                 out.push(changed);
             }
             Id::UpdateButton => match env.update {
-                UpdateState::Available { .. } => out.push(Action::InstallUpdate),
+                UpdateState::Available(_) => out.push(Action::InstallUpdate),
                 UpdateState::Checking | UpdateState::Downloading { .. } => {}
                 _ => out.push(Action::CheckForUpdates),
             },
@@ -345,6 +411,11 @@ impl SettingsUi {
         let spec = slider_spec(id);
         let f = ((x - x0) / (x1 - x0).max(1.0)).clamp(0.0, 1.0);
         let raw = spec.min + f * (spec.max - spec.min);
+        self.set_slider(id, raw, s)
+    }
+
+    fn set_slider(&mut self, id: Id, raw: f32, s: &mut Settings) -> bool {
+        let spec = slider_spec(id);
         let v = ((raw / spec.step).round() * spec.step).clamp(spec.min, spec.max);
         let old = slider_value(id, s);
         if (old - v).abs() < spec.step / 2.0 {
@@ -367,6 +438,7 @@ impl SettingsUi {
     pub fn render(&mut self, pm: &mut Pixmap, fonts: &mut Fonts, dpi: f32, settings: &Settings, env: &Env) {
         pm.fill(color(BG));
         self.hits.clear();
+        self.controls.clear();
         self.tracks.clear();
 
         // The scrolling left column, drawn into its own pixmap so it's clipped above the footer.
@@ -396,7 +468,18 @@ impl SettingsUi {
             p.rect(LEFT_W - 8.0, y, 4.0, thumb_h, 2.0, Rgba::new(255, 255, 255, 0.16));
         }
 
+        let footer_start = self.hits.len();
         self.draw_footer(pm, fonts, dpi, settings);
+        self.controls.extend_from_slice(&self.hits[footer_start..]);
+        if let Some(id) = self.focus {
+            if let Some((_, a)) = self.hits.iter().find(|(hit, _)| *hit == id) {
+                let mut p = Painter { pm, fonts, k: dpi, oy: 0.0 };
+                p.stroke_rect(a.x - 2.0, a.y - 2.0, a.w + 4.0, a.h + 4.0, 9.0, TEXT, 2.0);
+            } else {
+                // An action may have removed or disabled the focused control.
+                self.focus = None;
+            }
+        }
         self.render_preview(pm, fonts, dpi, settings);
 
         // Things may have moved under the pointer (scrolling): recompute what it's over. The
@@ -606,9 +689,9 @@ impl SettingsUi {
                 UpdateState::Idle => (format!("You have version {version}"), String::new(), "Check now", false),
                 UpdateState::Checking => ("Checking for updates…".into(), String::new(), "Checking…", true),
                 UpdateState::UpToDate => (format!("You're up to date ({version})"), String::new(), "Check again", false),
-                UpdateState::Available { version: v, notes } => (format!("Version {v} is available"), notes.clone(), "Update now", false),
-                UpdateState::Downloading { version: v } => (format!("Installing version {v}…"), "TabWheel restarts by itself when it's done.".into(), "Updating…", true),
-                UpdateState::Failed(e) => ("Couldn't check for updates".into(), e.clone(), "Try again", false),
+                UpdateState::Available(r) => (format!("Version {} is available", r.version), r.notes.clone(), "Update now", false),
+                UpdateState::Downloading { version: v, .. } => (format!("Installing version {v}…"), "TabWheel restarts by itself when it's done.".into(), "Updating…", true),
+                UpdateState::Failed(e) => ("Update failed".into(), e.clone(), "Try again", false),
             };
             let bw = p.text_w(Weight::Semibold, 13.0, button) + 32.0;
             let text_w = width - bw - 16.0;
@@ -620,7 +703,7 @@ impl SettingsUi {
             }
             let (bx, by, bh) = (right - bw, top - 4.0, 34.0);
             let hot = !busy && (hover == Some(Id::UpdateButton) || pressed == Some(Id::UpdateButton));
-            let primary = matches!(env.update, UpdateState::Available { .. });
+            let primary = env.update.available().is_some();
             if primary {
                 p.rect(bx, by, bw, bh, 9.0, if hot { accent.lighten(0.15) } else { accent });
                 let tw = p.text_w(Weight::Semibold, 13.0, button);
@@ -648,9 +731,10 @@ impl SettingsUi {
         }
 
         self.content_h = y;
-        for (id, a) in rows {
+        for &(id, a) in &rows {
             self.push_hit(id, a.x, a.y, a.w, a.h);
         }
+        self.controls = rows;
         self.tracks = tracks;
     }
 
@@ -1100,6 +1184,41 @@ mod tests {
     }
 
     #[test]
+    fn keyboard_reaches_every_group_skips_disabled_controls_and_wraps() {
+        let mut ui = SettingsUi::new(false);
+        let mut s = Settings { sounds: false, check_for_updates: false, ..Settings::default() };
+        let mut env = env();
+        env.admin = None;
+        env.games = false;
+        let mut fonts = Fonts::load();
+        let mut pm = Pixmap::new(WIDTH as u32, HEIGHT as u32).unwrap();
+        ui.render(&mut pm, &mut fonts, 1.0, &s, &env);
+        let tab = Input::Key(Key::Tab { reverse: false });
+        for id in [
+            Id::Startup, Id::Enabled, Id::Sounds, Id::Accent(0), Id::Size, Id::Background(0),
+            Id::Animation(0), Id::Speed, Id::Highlight(0), Id::Sensitivity, Id::CheckUpdates,
+            Id::UpdateButton, Id::OpenFile, Id::Primary, Id::Startup,
+        ] {
+            ui.handle(tab, &mut s, &env);
+            ui.render(&mut pm, &mut fonts, 1.0, &s, &env);
+            assert_eq!(ui.focus, Some(id));
+            assert!(ui.hits.iter().any(|(hit, _)| *hit == id));
+            if id == Id::Accent(0) {
+                ui.handle(Input::Key(Key::Right), &mut s, &env);
+                assert_eq!(s.accent, SWATCHES[1]);
+            } else if id == Id::Size {
+                ui.handle(Input::Key(Key::Left), &mut s, &env);
+                assert_eq!(s.radius(), 240.0);
+            } else if id == Id::UpdateButton {
+                assert_eq!(ui.handle(Input::Key(Key::Space), &mut s, &env), vec![Action::CheckForUpdates]);
+            }
+        }
+        ui.handle(Input::Key(Key::Tab { reverse: true }), &mut s, &env);
+        assert_eq!(ui.focus, Some(Id::Primary));
+        assert_eq!(ui.handle(Input::Key(Key::Enter), &mut s, &env), vec![Action::Close]);
+    }
+
+    #[test]
     fn slider_drag_and_scroll_to_updates() {
         let mut ui = SettingsUi::new(false);
         let mut s = Settings::default();
@@ -1128,7 +1247,11 @@ mod tests {
         let dpi = 1.5;
         for (name, welcome, update, scroll) in [
             ("welcome", true, UpdateState::Idle, false),
-            ("updates", false, UpdateState::Available { version: "0.4.0".into(), notes: "Faster wheel, new Spin animation and a settings window.".into() }, true),
+            ("keyboard", false, UpdateState::Idle, false),
+            ("updates", false, UpdateState::Available(crate::update::Release {
+                version: "0.4.0".into(), notes: "Faster wheel, new Spin animation and a settings window.".into(),
+                url: String::new(), sha256: String::new(), size: 0,
+            }), true),
         ] {
             let mut ui = SettingsUi::new(welcome);
             let s = Settings::default();
@@ -1140,6 +1263,10 @@ mod tests {
             }
             let mut pm = Pixmap::new((WIDTH * dpi) as u32, (HEIGHT * dpi) as u32).unwrap();
             let env = Env { startup: true, startup_label: "Start with Windows", update, admin: Some(AdminState::default()), games: true };
+            if name == "keyboard" {
+                ui.render(&mut pm, &mut fonts, dpi, &s, &env);
+                ui.focus_next(false, &s);
+            }
             ui.render(&mut pm, &mut fonts, dpi, &s, &env);
             pm.save_png(format!("{}/target/settings-{name}.png", env!("CARGO_MANIFEST_DIR"))).unwrap();
         }

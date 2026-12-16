@@ -17,7 +17,7 @@ use crate::settings::{self, Settings};
 use crate::sounds::{self, Sound};
 use crate::text::Fonts;
 use crate::ui::{Action, AdminState, Env, Input, UpdateState};
-use crate::update::{self, Release};
+use crate::update;
 use crate::wheel::{Icon, WheelItem};
 use desktops::VirtualDesktops;
 use native::wide;
@@ -87,6 +87,7 @@ struct App {
     /// overlays[0] is the wheel's monitor; the rest are the other monitors.
     overlays: Vec<Overlay>,
     shown: usize,
+    /// Accept queued commands even for a quick tap that never shows any overlays.
     open: bool,
     saved_cursor: (i32, i32),
     wheel_screen: Rect,
@@ -98,11 +99,10 @@ struct App {
     settings_win: Option<SettingsWindow>,
     startup: bool,
     update: UpdateState,
-    available: Option<Release>,
     update_tx: mpsc::Sender<update::Event>,
     update_rx: mpsc::Receiver<update::Event>,
     /// A verified download waiting for the wheel to close.
-    pending_install: Option<(Release, Vec<u8>)>,
+    pending_install: Option<Vec<u8>>,
     /// The last balloon was "update available": clicking it opens the Updates section.
     balloon_is_update: bool,
     /// "Run as administrator" is being turned on or off.
@@ -214,7 +214,6 @@ pub fn run() {
         settings_win: None,
         startup: startup_enabled(),
         update: UpdateState::Idle,
-        available: None,
         update_tx,
         update_rx,
         pending_install: None,
@@ -260,7 +259,7 @@ fn message_loop() {
     unsafe {
         let mut msg: MSG = std::mem::zeroed();
         loop {
-            let open = with_app(|a| a.open).unwrap_or(false);
+            let open = with_app(|a| a.open && a.shown > 0).unwrap_or(false);
             if open {
                 // Wheel is up: pump messages, draw a frame, wait for the next vblank.
                 while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
@@ -534,7 +533,7 @@ fn install_exe(bytes: &[u8]) -> Result<(), String> {
 /// The tray menu runs a modal loop, so the app state isn't borrowed while it's open.
 fn tray_menu() {
     let Some((enabled, sounds_on, update)) = with_app(|a| {
-        (hook::ENABLED.load(Ordering::SeqCst), a.session.settings.sounds, a.available.as_ref().map(|r| r.version.clone()))
+        (hook::ENABLED.load(Ordering::SeqCst), a.session.settings.sounds, a.update.available().map(|r| r.version.clone()))
     }) else {
         return;
     };
@@ -630,10 +629,10 @@ impl App {
                 }
                 Action::SetAdmin(on) => self.set_admin(on),
                 Action::CheckForUpdates => self.check_updates(true),
-                Action::InstallUpdate => self.download_update(),
+                Action::InstallUpdate => self.download_update(false),
                 Action::SkipUpdate => {
-                    if let Some(r) = self.available.take() {
-                        self.session.settings.skipped_version = r.version;
+                    if let Some(r) = self.update.available() {
+                        self.session.settings.skipped_version = r.version.clone();
                         self.session.settings.save();
                     }
                     self.update = UpdateState::Idle;
@@ -748,64 +747,44 @@ impl App {
     // ---------- updates ----------
 
     fn check_updates(&mut self, manual: bool) {
-        if matches!(self.update, UpdateState::Checking | UpdateState::Downloading { .. }) {
+        if !self.update.begin_check() {
             return;
         }
-        if manual {
-            self.update = UpdateState::Checking;
-            self.settings_redraw();
-        }
+        self.balloon_is_update = false;
         let hwnd = self.hwnd as isize;
-        update::spawn_check(manual, self.update_tx.clone(), move || unsafe {
+        if let Err(e) = update::spawn_check(manual, self.update_tx.clone(), move || unsafe {
             PostMessageW(hwnd as HWND, WM_APP_UPDATE, 0, 0);
-        });
+        }) {
+            self.update_failed(e.to_string());
+        }
+        self.settings_redraw();
     }
 
-    fn download_update(&mut self) {
-        let Some(r) = self.available.clone() else { return };
-        if matches!(self.update, UpdateState::Downloading { .. }) {
-            return;
-        }
-        self.update = UpdateState::Downloading { version: r.version.clone() };
-        self.settings_redraw();
+    fn download_update(&mut self, automatic: bool) {
+        let Some(r) = self.update.begin_download(automatic) else { return };
         let hwnd = self.hwnd as isize;
-        update::spawn_download(r, self.update_tx.clone(), move || unsafe {
+        if let Err(e) = update::spawn_download(r, self.update_tx.clone(), move || unsafe {
             PostMessageW(hwnd as HWND, WM_APP_UPDATE, 0, 0);
-        });
+        }) {
+            self.update_failed(e.to_string());
+        }
+        self.settings_redraw();
     }
 
     fn on_update_events(&mut self) {
         while let Ok(ev) = self.update_rx.try_recv() {
             match ev {
-                update::Event::Checked { manual, result } => match result {
-                    Ok(Some(r)) => {
-                        if !manual && r.version == self.session.settings.skipped_version {
-                            self.update = UpdateState::Idle;
-                            continue;
-                        }
-                        self.update = UpdateState::Available { version: r.version.clone(), notes: r.notes.clone() };
-                        self.available = Some(r.clone());
-                        if !manual && self.session.settings.install_updates_automatically {
-                            self.download_update();
-                        } else if !manual {
-                            self.balloon_is_update = true;
-                            self.tray.balloon(&format!("TabWheel {} is available", r.version), "Click here to see what's new and update.");
-                        }
-                    }
-                    Ok(None) => self.update = UpdateState::UpToDate,
-                    Err(e) => {
-                        settings::log_error(&format!("update check: {e}"));
-                        self.update = if manual { UpdateState::Failed(e) } else { UpdateState::Idle };
+                update::Event::Checked { manual, result } => match self.update.checked(manual, result, &self.session.settings) {
+                    update::Next::None => {}
+                    update::Next::Download => self.download_update(true),
+                    update::Next::Notify(version) => {
+                        self.balloon_is_update = true;
+                        self.tray.balloon(&format!("TabWheel {version} is available"), "Click here to see what's new and update.");
                     }
                 },
-                update::Event::Downloaded { release, result } => match result {
-                    Ok(bytes) => {
-                        if self.open {
-                            self.pending_install = Some((release, bytes));
-                        } else {
-                            self.install(release, bytes);
-                        }
-                    }
+                update::Event::Downloaded(result) => match result {
+                    Ok(bytes) if self.open => self.pending_install = Some(bytes),
+                    Ok(bytes) => self.install(bytes),
                     Err(e) => self.update_failed(e),
                 },
             }
@@ -813,17 +792,19 @@ impl App {
         self.settings_redraw();
     }
 
-    fn install(&mut self, release: Release, bytes: Vec<u8>) {
+    fn install(&mut self, bytes: Vec<u8>) {
+        if !self.update.can_install(&self.session.settings) {
+            self.update = UpdateState::Idle;
+            self.settings_redraw();
+            return;
+        }
         match install_exe(&bytes) {
             Ok(()) => {
                 // The new copy is waiting for us to exit.
                 self.close_settings();
                 unsafe { PostQuitMessage(0) };
             }
-            Err(e) => {
-                self.available = Some(release);
-                self.update_failed(e);
-            }
+            Err(e) => self.update_failed(e),
         }
     }
 
@@ -841,15 +822,8 @@ impl App {
         match cmd {
             Command::Open => self.open_wheel(false),
             Command::OpenReverse => self.open_wheel(true),
-            Command::Commit => self.commit(),
-            Command::Cancel => {
-                self.close();
-                // Cancelled over a game we minimized: put it back (and back in fullscreen).
-                if let Some(game) = self.fullscreen_game.take() {
-                    native::activate_window(game);
-                }
-            }
             _ if !self.open => {}
+            Command::Commit | Command::Cancel => self.finish(cmd),
             Command::Next => self.session.wheel.step(1),
             Command::Prev => self.session.wheel.step(-1),
             Command::TabPrev => self.session.switch_tab(-1, &mut Icons(&mut self.list)),
@@ -883,11 +857,11 @@ impl App {
         let screens = native::screens();
         self.load(&screens);
 
-        // Quick tap (Alt already released): behave like classic Alt+Tab and jump to the previous window.
+        // Alt-up, Enter and Esc all clear ACTIVE. Only the queued command tells us which
+        // happened. Process it (and any intervening Tab presses) in order without showing UI.
+        self.session.begin(reverse, screens.len() > 1, &mut Icons(&mut self.list));
         if !hook::ACTIVE.load(Ordering::SeqCst) {
-            if let Some(item) = self.session.quick_pick(reverse, &mut Icons(&mut self.list)) {
-                self.equip(item);
-            }
+            self.open = true;
             return;
         }
 
@@ -925,7 +899,6 @@ impl App {
         }
         self.shown = others.len() + 1;
 
-        self.session.begin(reverse, screens.len() > 1, &mut Icons(&mut self.list));
         let size = self.session.wheel.canvas_size(dpi);
         self.canvas = Pixmap::new(size, size);
 
@@ -942,7 +915,7 @@ impl App {
     }
 
     fn frame(&mut self) {
-        if !self.open {
+        if !self.open || self.shown == 0 {
             return;
         }
         let now = Instant::now();
@@ -979,32 +952,26 @@ impl App {
         }
     }
 
-    fn commit(&mut self) {
-        if !self.open {
-            return;
+    fn finish(&mut self, cmd: Command) {
+        let item = self.session.selection_for(cmd);
+        self.open = false;
+        if self.shown > 0 {
+            for i in 0..self.shown {
+                self.overlays[i].hide_and_clear();
+            }
+            self.shown = 0;
+            self.canvas = None;
+            native::set_cursor_pos(self.saved_cursor.0, self.saved_cursor.1);
         }
-        let item = self.session.wheel.selected_item().cloned();
-        self.fullscreen_game = None; // picking the game itself restores it; anything else leaves it minimized
-        self.close();
+        let game = self.fullscreen_game.take();
         if let Some(item) = item {
             self.equip(item);
+        } else if let Some(game) = game {
+            // Esc, right click, or releasing Alt on an empty tab.
+            native::activate_window(game);
         }
-    }
-
-    fn close(&mut self) {
-        if !self.open {
-            return;
-        }
-        self.open = false;
-        hook::ACTIVE.store(false, Ordering::SeqCst);
-        for i in 0..self.shown {
-            self.overlays[i].hide_and_clear();
-        }
-        self.shown = 0;
-        self.canvas = None;
-        native::set_cursor_pos(self.saved_cursor.0, self.saved_cursor.1);
-        if let Some((r, bytes)) = self.pending_install.take() {
-            self.install(r, bytes);
+        if let Some(bytes) = self.pending_install.take() {
+            self.install(bytes);
         }
     }
 

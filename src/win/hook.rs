@@ -132,6 +132,8 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
             VK_P => Some(Command::TogglePin),
             VK_LEFT | VK_UP => Some(Command::Prev),
             VK_RIGHT | VK_DOWN => Some(Command::Next),
+            VK_PRIOR => Some(Command::PagePrev),
+            VK_NEXT => Some(Command::PageNext),
             _ => None,
         };
         if let Some(c) = cmd {

@@ -5,6 +5,7 @@
 //! Only two requests are ever made, both to GitHub over HTTPS, and nothing is sent but the
 //! request itself (with a "TabWheel/<version>" user agent).
 
+use crate::settings::Settings;
 use sha2::{Digest, Sha256};
 use std::sync::mpsc::Sender;
 
@@ -27,7 +28,80 @@ pub struct Release {
 
 pub enum Event {
     Checked { manual: bool, result: Result<Option<Release>, String> },
-    Downloaded { release: Release, result: Result<Vec<u8>, String> },
+    Downloaded(Result<Vec<u8>, String>),
+}
+
+/// Single source of truth for both the tray and settings. Only Available can start a download.
+#[derive(Clone, Debug, PartialEq)]
+pub enum UpdateState {
+    Idle,
+    Checking,
+    UpToDate,
+    Available(Release),
+    Downloading { version: String, automatic: bool },
+    Failed(String),
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Next {
+    None,
+    Notify(String),
+    Download,
+}
+
+impl UpdateState {
+    pub fn available(&self) -> Option<&Release> {
+        if let Self::Available(r) = self { Some(r) } else { None }
+    }
+
+    pub fn begin_check(&mut self) -> bool {
+        if matches!(self, Self::Checking | Self::Downloading { .. }) {
+            return false;
+        }
+        *self = Self::Checking;
+        true
+    }
+
+    pub fn checked(&mut self, manual: bool, result: Result<Option<Release>, String>, s: &Settings) -> Next {
+        if !manual && !s.check_for_updates {
+            *self = Self::Idle;
+            return Next::None;
+        }
+        *self = match result {
+            Ok(Some(r)) if !manual && r.version == s.skipped_version => Self::Idle,
+            Ok(Some(r)) => {
+                let next = if manual {
+                    Next::None
+                } else if s.install_updates_automatically {
+                    Next::Download
+                } else {
+                    Next::Notify(r.version.clone())
+                };
+                *self = Self::Available(r);
+                return next;
+            }
+            Ok(None) => Self::UpToDate,
+            Err(e) => {
+                crate::settings::log_error(&format!("update check: {e}"));
+                if manual { Self::Failed(e) } else { Self::Idle }
+            }
+        };
+        Next::None
+    }
+
+    pub fn begin_download(&mut self, automatic: bool) -> Option<Release> {
+        let release = self.available()?.clone();
+        *self = Self::Downloading { version: release.version.clone(), automatic };
+        Some(release)
+    }
+
+    /// Recheck preferences after the worker finishes, including installs deferred by the wheel.
+    pub fn can_install(&self, s: &Settings) -> bool {
+        match self {
+            Self::Downloading { automatic, .. } => !automatic || (s.check_for_updates && s.install_updates_automatically),
+            _ => false,
+        }
+    }
 }
 
 /// The release file for this platform.
@@ -52,21 +126,23 @@ fn http_get(url: &str) -> Result<Vec<u8>, String> {
 }
 
 /// Check in the background. `wake` is called after the event is sent.
-pub fn spawn_check(manual: bool, tx: Sender<Event>, wake: impl Fn() + Send + 'static) {
-    let _ = std::thread::Builder::new().name("tabwheel update check".into()).spawn(move || {
+pub fn spawn_check(manual: bool, tx: Sender<Event>, wake: impl Fn() + Send + 'static) -> std::io::Result<()> {
+    std::thread::Builder::new().name("tabwheel update check".into()).spawn(move || {
         let result = crate::settings::guard("the update check", check).unwrap_or_else(|| Err("Something went wrong.".into()));
         let _ = tx.send(Event::Checked { manual, result });
         wake();
-    });
+    })?;
+    Ok(())
 }
 
 /// Download in the background.
-pub fn spawn_download(release: Release, tx: Sender<Event>, wake: impl Fn() + Send + 'static) {
-    let _ = std::thread::Builder::new().name("tabwheel update download".into()).spawn(move || {
+pub fn spawn_download(release: Release, tx: Sender<Event>, wake: impl Fn() + Send + 'static) -> std::io::Result<()> {
+    std::thread::Builder::new().name("tabwheel update download".into()).spawn(move || {
         let result = crate::settings::guard("the update download", || download(&release)).unwrap_or_else(|| Err("Something went wrong.".into()));
-        let _ = tx.send(Event::Downloaded { release, result });
+        let _ = tx.send(Event::Downloaded(result));
         wake();
-    });
+    })?;
+    Ok(())
 }
 
 /// Environment variable naming a folder that stands in for GitHub, for testing the whole update
@@ -79,8 +155,14 @@ pub fn first_check_secs() -> u64 {
     if test_dir().is_some() { 3 } else { 45 }
 }
 
+#[cfg(debug_assertions)]
 fn test_dir() -> Option<std::path::PathBuf> {
     std::env::var_os(TEST_DIR_VAR).filter(|v| !v.is_empty()).map(std::path::PathBuf::from)
+}
+
+#[cfg(not(debug_assertions))]
+fn test_dir() -> Option<std::path::PathBuf> {
+    None
 }
 
 fn check() -> Result<Option<Release>, String> {
@@ -123,7 +205,7 @@ fn download(r: &Release) -> Result<Vec<u8>, String> {
 }
 
 fn verify(bytes: &[u8], r: &Release) -> Result<(), String> {
-    if r.size != 0 && bytes.len() as u64 != r.size {
+    if bytes.len() as u64 != r.size {
         return Err(format!("The download was incomplete ({} of {} bytes).", bytes.len(), r.size));
     }
     let got = hex(&Sha256::digest(bytes));
@@ -147,19 +229,29 @@ pub fn parse_latest(json: &str, asset: &str) -> Result<Release, String> {
     }
     let tag = v.get("tag_name").and_then(|t| t.as_str()).ok_or("GitHub sent something unexpected.")?;
     let version = tag.trim().trim_start_matches(['v', 'V']).to_string();
+    if !version.split('.').all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+        || v["draft"] == true || v["prerelease"] == true
+    {
+        return Err("Expected a stable TabWheel release.".into());
+    }
     let a = v
         .get("assets")
         .and_then(|a| a.as_array())
         .and_then(|list| list.iter().find(|a| a.get("name").and_then(|n| n.as_str()) == Some(asset)))
         .ok_or_else(|| format!("Version {version} has no {asset} yet."))?;
     let url = a.get("browser_download_url").and_then(|u| u.as_str()).unwrap_or_default().to_string();
+    if url != format!("{DOWNLOAD_PREFIX}{tag}/{asset}") {
+        return Err("The download link doesn't match this TabWheel release.".into());
+    }
     let sha256 = a
         .get("digest")
         .and_then(|d| d.as_str())
         .and_then(|d| d.strip_prefix("sha256:"))
+        .filter(|digest| digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()))
         .ok_or_else(|| format!("Version {version} has no checksum, so it can't be installed safely."))?
         .to_string();
-    let size = a.get("size").and_then(|s| s.as_u64()).unwrap_or(0);
+    let size = a.get("size").and_then(|s| s.as_u64()).filter(|&n| n > 0)
+        .ok_or_else(|| format!("Version {version} has no valid file size."))?;
     let notes = summarize(v.get("body").and_then(|b| b.as_str()).unwrap_or_default());
     Ok(Release { version, notes, url, sha256, size })
 }
@@ -244,6 +336,76 @@ mod tests {
         assert!(parse_latest(r#"{"message":"API rate limit exceeded"}"#, "TabWheel.exe").unwrap_err().contains("rate limit"));
         assert!(latest_version(r#"{"message":"API rate limit exceeded"}"#).unwrap_err().contains("rate limit"));
         assert_eq!(latest_version(SAMPLE).unwrap(), "0.4.0");
+    }
+
+    #[test]
+    fn requires_matching_url_size_and_full_checksum() {
+        for bad in [
+            SAMPLE.replace("releases/download/v0.4.0/", "releases/download/v0.3.0/"),
+            SAMPLE.replace("TabWheel.exe\"", "other.exe\"").replacen("other.exe", "TabWheel.exe", 1),
+            SAMPLE.replace("\"size\": 3", "\"size\": 0"),
+            SAMPLE.replace("\"size\": 3,", ""),
+            SAMPLE.replace("sha256:ba78", "sha256:"),
+            SAMPLE.replace("sha256:ba78", "sha256:zzzz"),
+            SAMPLE.replace("\"tag_name\"", "\"prerelease\":true, \"tag_name\""),
+            SAMPLE.replace("v0.4.0", "v0.4.0-beta"),
+        ] {
+            assert!(parse_latest(&bad, "TabWheel.exe").is_err(), "accepted {bad}");
+        }
+    }
+
+    #[test]
+    fn checks_never_overlap_or_keep_a_stale_download() {
+        let r = parse_latest(SAMPLE, "TabWheel.exe").unwrap();
+        let s = Settings::default();
+        let mut state = UpdateState::Idle;
+        assert!(state.begin_check());
+        assert!(!state.begin_check());
+        assert_eq!(state.checked(false, Ok(Some(r.clone())), &s), Next::Notify(r.version.clone()));
+        assert_eq!(state.available(), Some(&r));
+        assert!(state.begin_check());
+        assert!(state.begin_download(false).is_none());
+        assert_eq!(state.checked(true, Ok(None), &s), Next::None);
+        assert_eq!(state, UpdateState::UpToDate);
+        assert!(state.available().is_none());
+    }
+
+    #[test]
+    fn automatic_work_respects_current_preferences_and_manual_checks_override_skip() {
+        let r = parse_latest(SAMPLE, "TabWheel.exe").unwrap();
+        let mut s = Settings { install_updates_automatically: true, ..Settings::default() };
+        let mut state = UpdateState::Checking;
+        s.check_for_updates = false;
+        assert_eq!(state.checked(false, Ok(Some(r.clone())), &s), Next::None);
+        assert!(state.available().is_none());
+        s.check_for_updates = true;
+        s.skipped_version = r.version.clone();
+        state.begin_check();
+        assert_eq!(state.checked(false, Ok(Some(r.clone())), &s), Next::None);
+        assert!(state.available().is_none());
+        state.begin_check();
+        assert_eq!(state.checked(true, Ok(Some(r.clone())), &s), Next::None);
+        assert_eq!(state.begin_download(false), Some(r.clone()));
+        assert!(!state.begin_check());
+        assert!(state.can_install(&s));
+
+        s.skipped_version.clear();
+        state = UpdateState::Checking;
+        assert_eq!(state.checked(false, Ok(Some(r.clone())), &s), Next::Download);
+        assert_eq!(state.begin_download(true), Some(r));
+        assert!(state.can_install(&s));
+        s.install_updates_automatically = false;
+        assert!(!state.can_install(&s));
+        s.install_updates_automatically = true;
+        s.check_for_updates = false;
+        assert!(!state.can_install(&s));
+    }
+
+    #[cfg(not(debug_assertions))]
+    #[test]
+    fn release_builds_ignore_local_update_fixtures() {
+        assert!(test_dir().is_none());
+        assert_eq!(first_check_secs(), 45);
     }
 
     #[test]
