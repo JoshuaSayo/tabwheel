@@ -96,7 +96,7 @@ desktop. Picking one slides you over to that desktop and focuses the app.
 ## Install on Windows
 
 1. **Download** [`TabWheel.exe`](https://github.com/JoshuaSayo/tabwheel/releases/latest/download/TabWheel.exe) from the latest [release](../../releases/latest). It's standalone, so it needs nothing installed.
-2. **[Check the download](#check-your-download)** before opening it. TabWheel is unsigned, so Windows may show a warning. Review any alerts and leave the file unopened if you're unsure.
+2. **[Check the download](#check-your-download)** before opening it, then **run it.** Windows SmartScreen may show a blue *"Windows protected your PC"* box because the app isn't code-signed yet. Click **More info**, then **Run anyway**.
 3. **Set it up.** The first time, a welcome window opens where you choose whether TabWheel starts with Windows, how it
    updates, and how the wheel looks and moves. Then **hold Alt and press Tab**. A wheel icon sits in your system tray;
    click it any time to get back to the settings.
@@ -127,6 +127,11 @@ sha256sum TabWheel-linux-x86_64.tar.gz
 
 A matching hash confirms that the download matches the published file. It cannot establish that the software is safe.
 Review any antivirus warnings and the VirusTotal report when available. You can also [build from source](#build-from-source).
+
+The exe's properties name the publisher (JoshuaSayo), the version and this repository. TabWheel isn't code-signed, and
+a keyboard hook plus screen capture plus self-updating is what some heuristic antivirus engines look for, so one or
+two lesser-known engines on VirusTotal sometimes flag a release. Those are false positives and get reported to the
+vendor.
 
 ## Linux
 
@@ -203,6 +208,7 @@ then once a day. When there's a new version it shows a notification; click it to
 or **Skip this version**. Tick **Install updates automatically** to skip the question. The download comes only from
 this repository's releases, and it's checked against the size and SHA-256 checksum GitHub publishes before anything is
 replaced. TabWheel then swaps the file and restarts itself. Turn **Check for updates** off to stop automatic checks.
+The check sends nothing about you or your computer, just a plain request for the latest release.
 **Check now** still contacts GitHub when you choose it. Disabling automatic checks or automatic installation before
 an automatic download finishes prevents it from installing.
 

@@ -58,11 +58,6 @@ jobs:
       attestations: write
     steps:
       - uses: actions/checkout@v4
-      - name: Website build and tests
-        run: |
-          npm ci --prefix site --ignore-scripts
-          npm run build --prefix site
-          node --test tests/site.test.mjs
       - name: Build dependencies
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - name: Rust toolchain
@@ -94,6 +89,26 @@ jobs:
 
   # On main, publish a GitHub Release named after `version` in Cargo.toml, unless that version was
   # already released. Bump the version to ship a new release (and the in-app update to it).
+  site:
+    name: Website
+    # Separate from the app jobs so a site or npm problem never blocks a release.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - name: Build
+        run: |
+          npm ci --prefix site --ignore-scripts
+          npm run build --prefix site
+      - name: Test
+        run: node --test tests/site.test.mjs
+
   release:
     name: Publish release
     needs: [windows, linux]
