@@ -1,7 +1,31 @@
 import { initDemo } from './demo.js';
+import { initDial } from './dial.js';
 import { Sounds } from './sounds.js';
+import { releaseAsset } from './release.js';
 
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+initDial(document.querySelector('.dial'));
+
+const menu = document.querySelector('.menu');
+const navigation = document.getElementById('navigation');
+function setMenu(open) {
+  menu.setAttribute('aria-expanded', String(open));
+  navigation.classList.toggle('expanded', open);
+  if (open) navigation.querySelector('a').focus({ preventScroll: true });
+}
+menu.addEventListener('click', () => setMenu(menu.getAttribute('aria-expanded') !== 'true'));
+function dismissMenu(e) {
+  if (navigation.classList.contains('expanded') && !menu.contains(e.target)) setMenu(false);
+}
+document.addEventListener('click', dismissMenu);
+document.addEventListener('focusin', (e) => { if (!navigation.contains(e.target)) dismissMenu(e); });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && navigation.classList.contains('expanded')) {
+    setMenu(false);
+    menu.focus();
+  }
+});
 
 // ---------- live demo ----------
 const sounds = new Sounds();
@@ -17,11 +41,21 @@ soundBtn?.addEventListener('click', () => {
 });
 
 // ---------- latest release (version, date, size) ----------
-const fmtSize = (b) => (b >= 1e6 ? `${Math.round(b / 1e6)} MB` : `${Math.round(b / 1e3)} KB`);
+const fmtSize = (b) => (b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.round(b / 1e3)} KB`);
+const verify = document.getElementById('verify');
+document.querySelectorAll('a[href="#verify"]').forEach((link) => {
+  link.addEventListener('click', () => {
+    if (verify) verify.open = true;
+    if (toast && !toast.hidden) hideToast();
+  });
+});
+if (verify && location.hash === '#verify') verify.open = true;
 fetch('https://api.github.com/repos/JoshuaSayo/tabwheel/releases/latest', { headers: { Accept: 'application/vnd.github+json' } })
   .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
   .then((rel) => {
-    const exe = (rel.assets || []).find((a) => /\.exe$/i.test(a.name));
+    const exe = releaseAsset(rel, 'windows');
+    const linux = releaseAsset(rel, 'linux');
+    if (!exe && !linux) return;
     document.querySelectorAll('[data-release-version]').forEach((el) => { el.textContent = rel.tag_name; });
     const date = new Date(rel.published_at);
     if (!isNaN(date)) {
@@ -31,22 +65,21 @@ fetch('https://api.github.com/repos/JoshuaSayo/tabwheel/releases/latest', { head
     }
     if (exe) {
       document.querySelectorAll('[data-release-size]').forEach((el) => { el.textContent = `${fmtSize(exe.size)} · Windows 10 & 11, 64-bit`; });
-      // GitHub publishes each file's SHA-256; show it with a link to the VirusTotal scan of that exact file.
-      const sum = /^sha256:([0-9a-f]{64})$/i.exec(exe.digest || '');
-      const verify = document.querySelector('[data-verify]');
-      if (sum && verify) {
-        const hex = sum[1].toLowerCase();
-        const code = verify.querySelector('[data-verify-sum]');
-        code.textContent = `${hex.slice(0, 8)}…${hex.slice(-8)}`;
-        code.title = hex;
-        verify.querySelector('[data-verify-vt]').href = `https://www.virustotal.com/gui/file/${hex}`;
-        verify.hidden = false;
-      }
     }
-    const linux = (rel.assets || []).find((a) => /linux.*\.tar\.gz$/i.test(a.name));
     if (linux) {
       document.querySelectorAll('[data-release-size-linux]').forEach((el) => { el.textContent = `Linux: ${fmtSize(linux.size)} · 64-bit, X11 sessions`; });
     }
+    for (const [platform, file] of Object.entries({ windows: exe, linux })) {
+      if (!file) continue;
+      document.querySelectorAll(`a[href="${file.latest}"]`).forEach((link) => { link.href = file.url; });
+      const row = verify?.querySelector(`[data-verify="${platform}"]`);
+      if (!row || !file.checksum) continue;
+      row.querySelector('[data-verify-sum]').textContent = file.checksum;
+      row.querySelector('[data-verify-vt]').href = `https://www.virustotal.com/gui/file/${file.checksum}`;
+      row.hidden = false;
+    }
+    const notes = verify?.querySelector('[data-release-notes]');
+    if (notes) notes.href = (exe || linux).notes;
   })
   .catch(() => { /* offline or rate-limited: keep the static text */ });
 
@@ -66,25 +99,17 @@ document.querySelector('[data-dl-toast-x]')?.addEventListener('click', hideToast
 // ---------- phones: hand the link over to a PC ----------
 const shareBtn = document.querySelector('[data-share]');
 shareBtn?.addEventListener('click', async () => {
-  const data = { title: 'TabWheel', text: 'TabWheel: Alt+Tab, but it\'s a weapon wheel. Free for Windows.', url: location.origin + '/' };
+  const data = { title: 'TabWheel', text: 'TabWheel is a free radial window switcher for Windows and Linux X11.', url: location.origin + '/' };
   try {
     if (navigator.share) { await navigator.share(data); return; }
     await navigator.clipboard.writeText(data.url);
     shareBtn.textContent = 'Link copied';
-  } catch { /* share sheet dismissed */ }
+  } catch (error) {
+    if (error.name !== 'AbortError') shareBtn.textContent = 'Copy the link from the address bar';
+  }
 });
 
 // ---------- real footage: play while visible ----------
-// Hide the section if its media isn't deployed (say, a preview built before the clip was added).
-const footage = document.getElementById('footage');
-if (footage) {
-  fetch('/assets/media/footage-poster.jpg', { method: 'HEAD' })
-    .then(r => { if (!r.ok) throw new Error(String(r.status)); })
-    .catch(() => {
-      footage.hidden = true;
-      document.querySelectorAll('a[href="#footage"]').forEach(a => (a.closest('li') || a).setAttribute('hidden', ''));
-    });
-}
 const video = document.querySelector('[data-footage]');
 const vbtn = document.querySelector('[data-footage-toggle]');
 if (video) {
@@ -97,21 +122,11 @@ if (video) {
   video.addEventListener('play', setBtn);
   video.addEventListener('pause', setBtn);
   vbtn.addEventListener('click', () => {
-    if (video.paused) { userPaused = false; video.play(); } else { userPaused = true; video.pause(); }
+    if (video.paused) { userPaused = false; video.play().catch(setBtn); } else { userPaused = true; video.pause(); }
   });
   new IntersectionObserver(([e]) => {
     if (e.isIntersecting && !userPaused) { video.preload = 'auto'; video.play().catch(() => {}); }
     else if (!e.isIntersecting) video.pause();
   }, { threshold: 0.4 }).observe(video);
   setBtn();
-}
-
-// ---------- reveal on scroll ----------
-if (!reducedMotion && 'IntersectionObserver' in window) {
-  const els = document.querySelectorAll('.section-head, .step, .feature, .trust-card, .stills figure, .footage, .dl-card, .kofi-card, .controls');
-  els.forEach((el) => el.classList.add('reveal'));
-  const io = new IntersectionObserver((entries) => {
-    entries.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } });
-  }, { rootMargin: '0px 0px -8% 0px' });
-  els.forEach((el) => io.observe(el));
 }

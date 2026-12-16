@@ -5,7 +5,7 @@ use std::io::Write;
 use std::os::unix::net::UnixStream;
 use std::sync::mpsc::Sender;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TrayCmd {
     SetEnabled(bool),
     SetSounds(bool),
@@ -14,7 +14,7 @@ pub enum TrayCmd {
     /// Open settings at the Updates section.
     ShowUpdate,
     /// "Update now" on the update notification.
-    InstallUpdate,
+    InstallUpdate(String),
     Exit,
 }
 

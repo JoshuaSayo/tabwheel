@@ -3,21 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>TabWheel · Alt+Tab, but it's a weapon wheel</title>
-  <meta name="description" content="TabWheel is a free Windows 10 and 11 app that turns Alt+Tab into a game-style radial wheel. Hold Alt, tap Tab, flick toward an app, let go. One file, no installer, a live-preview settings window, and updates that ask first.">
-  <meta name="theme-color" content="#07080b">
+  <title>TabWheel — Alt+Tab, reloaded.</title>
+  <meta name="description" content="TabWheel turns Alt+Tab into a radial window switcher for Windows 10 and 11 and Linux X11. Try the interactive demo, customize the wheel and download it for free.">
+  <meta name="theme-color" content="#080d16">
   <link rel="canonical" href="https://tabwheel.vercel.app/">
   <link rel="icon" href="/assets/img/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/assets/img/apple-touch-icon.png">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="TabWheel · Alt+Tab, but it's a weapon wheel">
-  <meta property="og:description" content="A free radial window switcher for Windows 10 and 11. Hold Alt, tap Tab, flick, let go.">
+  <meta property="og:title" content="TabWheel — Alt+Tab, reloaded.">
+  <meta property="og:description" content="A free radial window switcher for Windows 10 and 11 and Linux X11. Hold Alt, tap Tab, flick, let go.">
   <meta property="og:url" content="https://tabwheel.vercel.app/">
   <meta property="og:image" content="https://tabwheel.vercel.app/assets/img/og.png">
+  <meta property="og:image:alt" content="TabWheel, a radial Alt+Tab switcher for Windows and Linux X11. An orange segment highlights an editor among eight sample apps.">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
-  <link rel="preload" href="/assets/fonts/ChakraPetch-700.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/img/alpine-dusk.jpg" as="image" fetchpriority="high">
   <link rel="preload" href="/assets/fonts/Inter-var.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/assets/css/site.css">
   <script type="application/ld+json">
@@ -25,7 +26,7 @@
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
     "name": "TabWheel",
-    "description": "A game-style radial weapon wheel that replaces Alt+Tab on Windows 10 and 11 and Linux (X11).",
+    "description": "A radial window switcher for Windows 10 and 11 and Linux (X11).",
     "operatingSystem": "Windows 10, Windows 11, Linux (X11)",
     "applicationCategory": "UtilitiesApplication",
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
@@ -35,61 +36,105 @@
   }
   </script>
 </head>
-<body>
+<body id="top">
   <a class="skip" href="#main">Skip to content</a>
 
-  <header class="nav" id="top">
+  <header class="nav">
     <div class="wrap nav-in">
       <a class="brand" href="#top" aria-label="TabWheel home">
-        <img src="/assets/img/favicon.svg" alt="" width="28" height="28">
+        <img src="/assets/img/favicon.svg" alt="" width="36" height="36">
         <span>TabWheel</span>
       </a>
-      <nav aria-label="Main">
-        <ul class="nav-links">
-          <li><a href="#demo">Demo</a></li>
-          <li><a href="#footage">Video</a></li>
-          <li><a href="#features">Features</a></li>
-          <li><a href="#faq">FAQ</a></li>
-        </ul>
+      <nav aria-label="Main" id="navigation">
+        <a href="#demo">Live demo</a>
+        <a href="#features">Features</a>
+        <a href="#controls">Controls</a>
+        <a href="#faq">FAQ</a>
       </nav>
       <div class="nav-cta">
-        <a class="icon-link" href="https://github.com/JoshuaSayo/tabwheel" aria-label="TabWheel on GitHub">
-          <svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.72 1.22 1.88.87 2.34.66.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.19c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
-        </a>
-        <a class="btn btn-sm" href="#download">Download</a>
+        <a class="source" href="https://github.com/JoshuaSayo/tabwheel" aria-label="TabWheel on GitHub"><svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.72 1.22 1.88.87 2.34.66.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.19c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg><span>GitHub</span></a>
+        <a class="btn btn-sm" href="#download"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M11 3h2v9.6l3.3-3.3 1.4 1.4L12 16.4l-5.7-5.7 1.4-1.4 3.3 3.3V3Zm-7 15h16v2H4v-2Z"/></svg> Download</a>
+        <button type="button" class="menu" aria-label="Navigation menu" aria-controls="navigation" aria-expanded="false"><span></span><span></span></button>
       </div>
     </div>
   </header>
 
   <main id="main">
-    <!-- ============ HERO ============ -->
-    <section class="hero">
-      <div class="hero-bg" aria-hidden="true"><div class="hero-rings"></div></div>
-      <div class="wrap hero-copy">
-        <p class="eyebrow"><span class="dot"></span>Free for Windows 10 &amp; 11 and Linux<span class="sep">/</span><span data-release-version>Latest release</span></p>
-        <h1>Alt+Tab,<br><span class="h1-accent">but it's a weapon wheel.</span></h1>
-        <p class="lede">Hold <kbd>Alt</kbd>, tap <kbd>Tab</kbd>, flick toward the app you want, let go. TabWheel swaps the flat Windows switcher for a radial wheel that freezes your screen, blurs it, and clicks into place like a game&nbsp;HUD.</p>
-        <div class="cta-row">
-          <a class="btn btn-primary btn-lg" href="https://github.com/JoshuaSayo/tabwheel/releases/latest/download/TabWheel.exe" data-download>
-            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M11 3h2v9.6l3.3-3.3 1.4 1.4L12 16.4l-5.7-5.7 1.4-1.4 3.3 3.3V3Zm-7 15h16v2H4v-2Z"/></svg>
-            Download for Windows
-          </a>
-          <a class="btn btn-ghost btn-lg" href="#demo">Try it in your browser</a>
+    <section class="hero" aria-labelledby="intro">
+      <div class="wrap hero-in">
+        <div class="hero-copy">
+          <p class="kicker"><i></i>Radial window switcher <span class="version" data-release-version>Free</span></p>
+          <h1 id="intro">Alt+Tab,<br><em>reloaded.</em></h1>
+          <p class="lede">Turn your open windows into a game-style wheel. Hold Alt, tap Tab, and flick to the app you want.</p>
+          <div class="cta-row">
+            <a class="btn btn-primary btn-lg" href="https://github.com/JoshuaSayo/tabwheel/releases/latest/download/TabWheel.exe" data-download>
+              <svg width="18" height="18" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M0 0h9.3v9.3H0zm10.7 0H20v9.3h-9.3zM0 10.7h9.3V20H0zm10.7 0H20V20h-9.3z"/></svg>
+              Download for Windows
+            </a>
+            <a class="btn btn-ghost btn-lg" href="#demo">
+              <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3.5 16 10 5 16.5z" stroke="currentColor" stroke-linejoin="round" stroke-width="1.8" fill="none"/></svg>
+              Try live demo
+            </a>
+          </div>
+          <p class="compat">Free <span>·</span> Windows 10 &amp; 11 <span>·</span> <a href="https://github.com/JoshuaSayo/tabwheel/releases/latest/download/TabWheel-linux-x86_64.tar.gz">Linux (X11) ↗</a></p>
+          <button type="button" class="phone-note" data-share>Send to my computer ↗</button>
         </div>
-        <p class="cta-meta"><span>Free</span><span>One .exe, no installer</span><span data-release-size>Windows 10 &amp; 11, 64-bit</span></p>
-        <p class="dl-alt">On Linux? <a href="https://github.com/JoshuaSayo/tabwheel/releases/latest/download/TabWheel-linux-x86_64.tar.gz">Download for Linux</a> (X11 desktops)</p>
-        <p class="phone-note">On your phone? TabWheel runs on Windows PCs. <button type="button" data-share>Send this page to my PC</button></p>
+        <div class="selector">
+          <div class="dial" role="slider" tabindex="0" aria-label="Preview wheel with sample apps" aria-valuemin="1" aria-valuemax="8" aria-valuenow="2" aria-describedby="dial-help">
+            <div class="dial-rings" aria-hidden="true"></div>
+            <svg viewBox="0 0 500 500" class="slices" aria-hidden="true">
+              <defs>
+                <radialGradient id="glass" gradientUnits="userSpaceOnUse" cx="250" cy="250" r="222">
+                  <stop offset=".43" stop-color="#111928" stop-opacity=".91"/>
+                  <stop offset="1" stop-color="#0a101d" stop-opacity=".81"/>
+                </radialGradient>
+                <radialGradient id="lit" gradientUnits="userSpaceOnUse" cx="250" cy="250" r="230">
+                  <stop offset=".43" stop-color="#5c2e24"/>
+                  <stop offset=".88" stop-color="#e35525"/>
+                  <stop offset="1" stop-color="#ff793d"/>
+                </radialGradient>
+              </defs>
+              <g data-sectors></g>
+              <g class="aim" data-aim></g>
+            </svg>
+            <div class="app-icons" aria-hidden="true"></div>
+            <div class="hub" aria-hidden="true">
+              <span data-position>02 / 08</span>
+              <strong data-app-name>Forge Code</strong>
+              <span data-app-title>main.rs · tabwheel</span>
+              <b>WORK</b>
+            </div>
+          </div>
+          <p class="dial-help" id="dial-help">
+            <svg width="15" height="19" viewBox="0 0 16 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="1" width="12" height="18" rx="6"/><path d="M8 5v4"/></svg>
+            <span>Hover or use arrow keys</span><span>Tap a slice to preview</span>
+          </p>
+        </div>
       </div>
+    </section>
 
-      <!-- ============ LIVE DEMO ============ -->
-      <div class="wrap demo-wrap" id="demo">
-        <div class="monitor">
+    <div class="guide">
+      <ol class="wrap steps">
+        <li><div class="gesture"><kbd>Alt</kbd><span>+</span><kbd>Tab</kbd></div><div><b>Open the wheel</b><p>Hold Alt and tap Tab.</p></div></li>
+        <li><div class="gesture">
+          <svg width="62" height="48" viewBox="0 0 62 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path opacity=".5" stroke-dasharray="2 5" d="M3 39q3-27 36-30"/><path d="M34 4l8 5-6 7M32 22l26-3-10 9 7 10-6 4-7-10-6 11z"/></svg>
+        </div><div><b>Flick to select</b><p>Point or keep tapping Tab.</p></div></li>
+        <li><div class="gesture"><kbd>Alt</kbd><svg width="26" height="31" viewBox="0 0 26 31" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 26V5m-9 9 9-9 9 9"/></svg></div><div><b>Release to switch</b><p>Let go of Alt to jump in.</p></div></li>
+      </ol>
+    </div>
+
+    <section class="section demo-wrap wrap" id="demo">
+      <header class="section-head">
+        <div><p class="kicker"><i></i>Interactive demo</p><h2>Take it for a spin.</h2></div>
+        <p>Press and hold anywhere on the sample desktop, drag toward an app, then release. Use Space in place of Alt in your browser.</p>
+      </header>
+      <div class="monitor">
           <div class="monitor-top" aria-hidden="true">
-            <span class="demo-tag">Live demo</span>
+            <span class="demo-tag">Demo desktop</span>
             <span class="demo-mode">Demo playing · press and hold to try it</span>
           </div>
           <div class="screen" tabindex="0" role="application" aria-roledescription="interactive demo"
-               aria-label="TabWheel demo. Press and hold the mouse or hold Space to open the wheel. Move the mouse or press Tab to choose an app. Q and E change tabs. Let go to switch. Escape closes without switching."
+               aria-label="TabWheel demo with sample apps. Press and hold the mouse or hold Space to open the wheel. Move the mouse or press Tab to choose an app. Q and E change tabs. Let go to switch. Escape closes without switching."
                aria-describedby="demo-help">
             <div class="desk-viewport" aria-hidden="true">
               <div class="desks">
@@ -113,31 +158,27 @@
             </div>
           </div>
         </div>
-        <div class="demo-help" id="demo-help">
+      <div class="demo-help" id="demo-help">
           <p class="demo-how">
             <span><b>Mouse:</b> press and hold on the screen, flick toward an app, let go.</span>
             <span><b>Touch:</b> hold your finger down, drag, release.</span>
-            <span><b>Keyboard:</b> click it, then hold <kbd>Space</kbd> like <kbd>Alt</kbd> and just move the mouse, or tap <kbd>Tab</kbd>. <kbd>Q</kbd>/<kbd>E</kbd> change tabs, <kbd>P</kbd> pins.</span>
+            <span><b>Keyboard:</b> focus the demo, hold <kbd>Space</kbd> and tap <kbd>Tab</kbd>. <kbd>Q</kbd>/<kbd>E</kbd> change tabs, <kbd>P</kbd> pins.</span>
           </p>
-          <p class="demo-note">
-            This demo is a faithful browser port of the app's own drawing code, with made-up apps. Browsers can't catch the real <kbd>Alt</kbd>+<kbd>Tab</kbd>, so here you press and hold instead.
+          <div class="demo-actions">
             <button class="sound-toggle" type="button" aria-pressed="true" data-sound-toggle>Sound on</button>
             <button class="fs-btn" type="button" data-fullscreen hidden>Full screen</button>
-          </p>
+          </div>
         </div>
-        <p class="sr-only" aria-live="polite" data-live></p>
-      </div>
+      <p class="sr-only" aria-live="polite" data-live></p>
     </section>
 
-    <!-- ============ REAL FOOTAGE ============ -->
-    <section class="section" id="footage">
+    <section class="section feature-set" id="features">
       <div class="wrap">
         <header class="section-head">
-          <p class="kicker"><span>01</span>The real thing</p>
-          <h2>Recorded on a real Windows&nbsp;11 PC.</h2>
-          <p class="section-lede">No mockups here. This is TabWheel itself: the screen freezes and blurs, the highlight slides between apps, and letting go of <kbd>Alt</kbd> takes you there.</p>
+          <div><p class="kicker"><i></i>Features</p><h2>Inside the wheel.</h2></div>
+          <p>Choose your colour, dial in the flick sensitivity, or turn off motion and sound. See each change in the settings preview.</p>
         </header>
-        <figure class="footage">
+        <div id="footage"><figure class="footage">
           <div class="footage-frame">
             <video data-footage muted loop playsinline preload="none" poster="/assets/media/footage-poster.jpg" width="1600" height="900" aria-label="Screen recording of TabWheel on Windows 11: the wheel opens over a blurred desktop, the highlight moves between apps, and releasing Alt switches to the chosen window.">
               <source src="/assets/media/tabwheel-footage.webm" type="video/webm">
@@ -148,7 +189,7 @@
               <svg class="i-play" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>
             </button>
           </div>
-          <figcaption>Real screen capture, trimmed only. Sound off: the app's clicks don't show up in screen recordings.</figcaption>
+          <figcaption>Windows 11 screen recording · No audio</figcaption>
         </figure>
         <div class="stills">
           <figure>
@@ -161,49 +202,13 @@
           </figure>
         </div>
       </div>
-    </section>
-
-    <!-- ============ HOW IT WORKS ============ -->
-    <section class="section how">
-      <div class="wrap">
-        <header class="section-head">
-          <p class="kicker"><span>02</span>How it works</p>
-          <h2>Three moves. Muscle memory in a minute.</h2>
-        </header>
-        <ol class="steps">
-          <li class="step">
-            <div class="step-keys" aria-hidden="true"><span class="kc kc-wide kc-lg">Alt</span><span class="plus">+</span><span class="kc kc-wide kc-lg">Tab</span></div>
-            <h3>Hold Alt, tap Tab</h3>
-            <p>The screen freezes and the wheel pops open with your windows, most recent first.</p>
-          </li>
-          <li class="step">
-            <div class="step-flick" aria-hidden="true"><span class="flick-ring"><i></i></span></div>
-            <h3>Flick toward an app</h3>
-            <p>Nudge the mouse in its direction, or keep tapping <kbd>Tab</kbd>. The highlight slides there with a click.</p>
-          </li>
-          <li class="step">
-            <div class="step-keys" aria-hidden="true"><span class="kc kc-wide kc-lg kc-up">Alt</span><span class="release">let go</span></div>
-            <h3>Let go to switch</h3>
-            <p>Release <kbd>Alt</kbd> and you're there, even if it's on another virtual desktop.</p>
-          </li>
-        </ol>
-      </div>
-    </section>
-
-    <!-- ============ FEATURES ============ -->
-    <section class="section" id="features">
-      <div class="wrap">
-        <header class="section-head">
-          <p class="kicker"><span>03</span>Features</p>
-          <h2>Small app. Lots of feel.</h2>
-        </header>
         <ul class="features">
-          <li class="feature feature-big">
+          <li class="feature">
             <span class="f-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 12 18 6"/><circle cx="12" cy="12" r="2.2" class="fill"/></svg></span>
             <h3>Flick to switch</h3>
             <p>Point the mouse in a direction and that slice lights up. The cursor is kept near the centre, so a small flick is always enough.</p>
           </li>
-          <li class="feature feature-big">
+          <li class="feature">
             <span class="f-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="13" rx="2"/><path d="M7 15l3-3 2 2 4-4"/></svg></span>
             <h3>Freeze-frame backdrop</h3>
             <p>Every monitor freezes, fades to gray and blurs. The wheel is the only thing in focus.</p>
@@ -239,59 +244,28 @@
             <p>Turn the wheel off from the tray icon any time to get the classic switcher back.</p>
           </li>
         </ul>
-
-        <div class="controls">
+        <div class="controls" id="controls">
           <h3 class="controls-title">Controls <span>(while holding <kbd>Alt</kbd>)</span></h3>
           <dl class="controls-grid">
-            <div><dt><kbd>Tab</kbd> <kbd>Shift</kbd>+<kbd>Tab</kbd></dt><dd>Next / previous app</dd></div>
+            <div><dt><kbd>Tab</kbd> <kbd>Shift</kbd>+<kbd>Tab</kbd> or arrows</dt><dd>Next / previous app</dd></div>
             <div><dt>Move the mouse</dt><dd>Point at a slice to select it</dd></div>
             <div><dt>Release <kbd>Alt</kbd></dt><dd>Switch to the selected app</dd></div>
             <div><dt>Left click / <kbd>Enter</kbd></dt><dd>Switch right away</dd></div>
             <div><dt><kbd>Q</kbd> <kbd>E</kbd></dt><dd>Previous / next tab</dd></div>
             <div><dt><kbd>P</kbd></dt><dd>Pin or unpin the selected app</dd></div>
-            <div><dt>Mouse wheel</dt><dd>Next page, with more than 10 windows</dd></div>
+            <div><dt>Mouse wheel or <kbd>PgUp</kbd> <kbd>PgDn</kbd></dt><dd>Page through 11+ windows</dd></div>
             <div><dt><kbd>Esc</kbd> / right click</dt><dd>Close without switching</dd></div>
           </dl>
         </div>
       </div>
     </section>
 
-    <!-- ============ TRUST ============ -->
-    <section class="section trust" id="trust">
-      <div class="wrap">
-        <header class="section-head">
-          <p class="kicker"><span>04</span>Built in the open</p>
-          <h2>Nothing hidden. Nothing installed.</h2>
-        </header>
-        <div class="trust-grid">
-          <article class="trust-card">
-            <h3>One file, nothing installed</h3>
-            <p><code>TabWheel.exe</code> runs as is. No installer, no admin rights, no drivers. The first run opens a quick setup window, and you can come back to it from the tray icon.</p>
-          </article>
-          <article class="trust-card">
-            <h3>No tracking, updates that ask</h3>
-            <p>No telemetry, no accounts. The only thing it ever fetches is the latest release from GitHub, once a day, and it asks before installing unless you tell it not to. Turn update checks off and it never goes online.</p>
-          </article>
-          <article class="trust-card">
-            <h3>Built by GitHub, from public code</h3>
-            <p>Each release is compiled by <a href="https://github.com/JoshuaSayo/tabwheel/actions/workflows/build.yml">GitHub Actions</a> straight from the <a href="https://github.com/JoshuaSayo/tabwheel">source on GitHub</a>, so the download matches the code.</p>
-          </article>
-          <article class="trust-card trust-warn">
-            <h3>About the blue SmartScreen box</h3>
-            <p>Windows warns about new apps that aren't code-signed yet. Click <b>More info</b>, then <b>Run anyway</b>. A signing certificate is on the wishlist.</p>
-            <div class="ss-mock" aria-hidden="true"><b>Windows protected your PC</b><span>More info</span><em>Run anyway</em></div>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <!-- ============ DOWNLOAD ============ -->
     <section class="section download" id="download">
       <div class="wrap">
         <div class="dl-card">
           <div class="dl-copy">
-            <p class="kicker"><span>05</span>Download</p>
-            <h2>Get TabWheel</h2>
+            <p class="kicker"><i></i>Free for Windows &amp; Linux</p>
+            <h2>Get TabWheel.</h2>
             <p class="dl-meta"><span data-release-version>Latest release</span><span data-release-date></span><span data-release-size>Windows 10 &amp; 11, 64-bit</span></p>
             <a class="btn btn-primary btn-lg" href="https://github.com/JoshuaSayo/tabwheel/releases/latest/download/TabWheel.exe" data-download>
               <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M11 3h2v9.6l3.3-3.3 1.4 1.4L12 16.4l-5.7-5.7 1.4-1.4 3.3 3.3V3Zm-7 15h16v2H4v-2Z"/></svg>
@@ -302,50 +276,60 @@
               Linux (X11)
             </a>
             <p class="dl-alt"><span data-release-size-linux>Linux: 64-bit, X11 sessions</span> · <a href="https://github.com/JoshuaSayo/tabwheel#linux">Linux setup</a></p>
-            <p class="dl-alt dl-verify" data-verify hidden>SHA-256 <code data-verify-sum></code> · <a data-verify-vt href="https://www.virustotal.com/">VirusTotal scan</a> · <a href="https://github.com/JoshuaSayo/tabwheel#check-your-download">How to check</a></p>
+            <details class="dl-alt dl-verify" id="verify">
+              <summary>Verify your download (SHA-256)</summary>
+              <div data-verify="windows" hidden>
+                <b>TabWheel.exe</b> · <a data-verify-vt>VirusTotal</a>
+                <code data-verify-sum></code>
+              </div>
+              <div data-verify="linux" hidden>
+                <b>TabWheel-linux-x86_64.tar.gz</b> · <a data-verify-vt>VirusTotal</a>
+                <code data-verify-sum></code>
+              </div>
+              <p>Compare the full hash with the <a href="https://github.com/JoshuaSayo/tabwheel/releases/latest" data-release-notes>release notes</a>. <a href="https://github.com/JoshuaSayo/tabwheel#check-your-download">How to check</a></p>
+            </details>
             <p class="dl-alt"><a href="https://github.com/JoshuaSayo/tabwheel/releases">All releases and notes</a> · <a href="https://github.com/JoshuaSayo/tabwheel#build-from-source">Build it from source</a></p>
           </div>
           <ol class="dl-steps">
             <li><b>Download</b> <code>TabWheel.exe</code> and put it anywhere you like.</li>
-            <li><b>Run it.</b> If Windows shows a blue box, click <b>More info</b> → <b>Run anyway</b>.</li>
-            <li><b>Hold <kbd>Alt</kbd>, tap <kbd>Tab</kbd>.</b> That's it. A wheel icon sits in your tray.</li>
-            <li class="dl-tip">Tip: the first run asks whether to start with Windows. Click the tray icon to change it later.</li>
+            <li><b>Check the file</b> against the release notes before opening it. Stop if the checksums differ.</li>
+            <li><b>Run TabWheel.exe</b> and finish setup. Hold <kbd>Alt</kbd> and tap <kbd>Tab</kbd> to switch apps.</li>
+            <li class="dl-tip">Click the tray icon to change startup, sound and appearance at any time.</li>
           </ol>
         </div>
         <div class="dl-toast" role="status" data-dl-toast hidden>
-          <b>Download started.</b> When it's done, run <code>TabWheel.exe</code>. If Windows warns you, click <b>More info</b> → <b>Run anyway</b>.
+          <b>Before you run TabWheel.exe</b>, <a href="#verify">check its SHA-256 checksum</a>.
           <button type="button" class="dl-toast-x" aria-label="Dismiss" data-dl-toast-x>×</button>
         </div>
       </div>
     </section>
 
-    <!-- ============ SUPPORT ============ -->
-    <section class="section support" id="support">
-      <div class="wrap">
-        <div class="kofi-card">
-          <div class="kofi-art" aria-hidden="true">
-            <svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="56" class="ring"/><path class="cup" d="M30 46h48v22a20 20 0 0 1-20 20H50a20 20 0 0 1-20-20z"/><path class="handle" d="M78 52h6a10 10 0 0 1 0 20h-6"/><path class="heart" d="M54 74s-12-7-12-15a6 6 0 0 1 12-2 6 6 0 0 1 12 2c0 8-12 15-12 15z"/><path class="steam" d="M44 38c0-5 5-5 5-10M56 38c0-5 5-5 5-10M68 38c0-5 5-5 5-10"/></svg>
-          </div>
-          <div class="kofi-copy">
-            <p class="kicker"><span>06</span>Support</p>
-            <h2>Free, and staying that way.</h2>
-            <p>No ads, no pro version, no nagging. If TabWheel has saved you a few thousand Alt+Tabs, you can buy the developer a coffee. It keeps the project going.</p>
-            <a class="btn btn-kofi btn-lg" href="https://ko-fi.com/deuswa" rel="noopener">
-              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M3 6h14v6a6 6 0 0 1-6 6H9a6 6 0 0 1-6-6V6Zm14 2h1.5a3.5 3.5 0 0 1 0 7H17v-2h1.5a1.5 1.5 0 0 0 0-3H17V8ZM10 14.6s-3-1.8-3-3.8a1.5 1.5 0 0 1 3-.5 1.5 1.5 0 0 1 3 .5c0 2-3 3.8-3 3.8Z"/></svg>
-              Support on Ko-fi
-            </a>
-            <p class="kofi-alt">Can't donate? A <a href="https://github.com/JoshuaSayo/tabwheel">star on GitHub</a> helps too.</p>
-          </div>
+    <section class="wrap trust" aria-label="Installation and privacy">
+      <div class="trust-grid">
+          <article class="trust-card">
+            <h3>One file by default</h3>
+            <p>Run <code>TabWheel.exe</code> as a normal user. Only the optional administrator mode installs a second copy in Program Files and creates a scheduled task.</p>
+          </article>
+          <article class="trust-card">
+            <h3>No tracking, updates that ask</h3>
+            <p>No telemetry or account required. TabWheel checks GitHub shortly after it starts and then daily, then asks before installing by default. Turn off automatic checks and you can still check manually.</p>
+          </article>
+          <article class="trust-card">
+            <h3>Built by GitHub, from public code</h3>
+            <p>Review the <a href="https://github.com/JoshuaSayo/tabwheel">source</a> and <a href="https://github.com/JoshuaSayo/tabwheel/actions/workflows/build.yml">build workflow</a>. The release notes include checksums and, when available, instructions for verifying build provenance.</p>
+          </article>
+          <article class="trust-card trust-warn">
+            <h3>Before you run it</h3>
+            <p>TabWheel is unsigned and Windows may show a warning. <a href="#verify">Check your download</a> and review any security alerts. If you’re unsure, leave it unopened.</p>
+          </article>
         </div>
-      </div>
     </section>
 
-    <!-- ============ FAQ ============ -->
     <section class="section faq" id="faq">
       <div class="wrap wrap-narrow">
         <header class="section-head">
-          <p class="kicker"><span>07</span>FAQ</p>
-          <h2>Questions, answered.</h2>
+          <p class="kicker"><i></i>FAQ</p>
+          <h2>Good to know.</h2>
         </header>
         <div class="faq-list">
           <details>
@@ -354,8 +338,8 @@
           </details>
           <details>
             <summary>Is it safe? Why does Windows warn me?</summary>
-            <p>SmartScreen warns about any new app that isn't code-signed, which costs indie developers hundreds a year. TabWheel is built by GitHub Actions from the public source, doesn't need admin rights, and only goes online to look for its own updates on GitHub. Click <b>More info</b> → <b>Run anyway</b> to start it.</p>
-            <p>Every release lists each file's SHA-256 checksum and links to its VirusTotal scan, and the download section above shows them for the current version. One or two lesser-known engines sometimes flag unsigned apps that hook the keyboard and capture the screen, which is what an Alt+Tab replacement has to do. Those are false positives, and they get reported.</p>
+            <p>TabWheel is unsigned. It uses a keyboard hook for Alt+Tab and captures the screen for the frozen backdrop. You can review the code on GitHub before running it.</p>
+            <p><a href="#verify">Verify the file</a> and review any warnings. A matching checksum tells you the file matches the release. It cannot guarantee the software is safe.</p>
           </details>
           <details>
             <summary>Does it work in games?</summary>
@@ -371,11 +355,11 @@
           </details>
           <details>
             <summary>How does it update?</summary>
-            <p>Once a day it checks GitHub for a new release. When there is one, a notification asks if you want it; click it and choose <b>Update now</b>. Tick <b>Install updates automatically</b> in the settings to skip the question, or turn <b>Check for updates</b> off to stop checking. Downloads are checked against GitHub's SHA-256 checksum before anything is replaced.</p>
+            <p>TabWheel checks GitHub shortly after it starts and then once a day by default. Click the notification and choose <b>Update now</b>. You can turn on <b>Install updates automatically</b> or turn off <b>Check for updates</b> to check manually. The updater verifies each download against GitHub's SHA-256 checksum before replacing any files.</p>
           </details>
           <details>
             <summary>How do I uninstall it?</summary>
-            <p>Turn off <b>Start with Windows</b> in the settings, right-click the tray icon, choose <b>Exit</b>, and delete <code>TabWheel.exe</code>. To remove your settings too, delete the <code>%AppData%\TabWheel</code> folder.</p>
+            <p>On Windows, turn off <b>Run as administrator</b> first if enabled. This removes the scheduled task and the extra copy. Turn off <b>Start with Windows</b>, choose <b>Exit</b> from the tray, then delete <code>TabWheel.exe</code>. On Linux, run <code>./install.sh --uninstall</code> from the unpacked release folder.</p>
           </details>
           <details>
             <summary>Which versions of Windows does it support?</summary>
@@ -386,6 +370,25 @@
             <p>Yes, on X11 desktops (Xorg sessions of GNOME, KDE Plasma, Xfce, Cinnamon, MATE and most window managers). Unpack the <a href="https://github.com/JoshuaSayo/tabwheel/releases/latest/download/TabWheel-linux-x86_64.tar.gz">Linux download</a> and run <code>./install.sh</code>. Most desktops already use Alt+Tab for their own switcher, so turn that shortcut off first; the <a href="https://github.com/JoshuaSayo/tabwheel#linux">Linux notes</a> show how.</p>
             <p>Wayland sessions aren't supported: Wayland doesn't let apps take over Alt+Tab, capture the screen or list other apps' windows. Pick the "Xorg" or "X11" session at the login screen instead.</p>
           </details>
+        </div>
+      </div>
+    </section>
+    <section class="section support" id="support">
+      <div class="wrap">
+        <div class="kofi-card">
+          <div class="kofi-art" aria-hidden="true">
+            <svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="56" class="ring"/><path class="cup" d="M30 46h48v22a20 20 0 0 1-20 20H50a20 20 0 0 1-20-20z"/><path class="handle" d="M78 52h6a10 10 0 0 1 0 20h-6"/><path class="heart" d="M54 74s-12-7-12-15a6 6 0 0 1 12-2 6 6 0 0 1 12 2c0 8-12 15-12 15z"/><path class="steam" d="M44 38c0-5 5-5 5-10M56 38c0-5 5-5 5-10M68 38c0-5 5-5 5-10"/></svg>
+          </div>
+          <div class="kofi-copy">
+            <p class="kicker"><i></i>Support the project</p>
+            <h2>Free, and staying that way.</h2>
+            <p>No ads, no pro version, no nagging. If TabWheel has saved you a few thousand Alt+Tabs, you can buy the developer a coffee. It keeps the project going.</p>
+            <a class="btn btn-kofi btn-lg" href="https://ko-fi.com/deuswa" rel="noopener">
+              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M3 6h14v6a6 6 0 0 1-6 6H9a6 6 0 0 1-6-6V6Zm14 2h1.5a3.5 3.5 0 0 1 0 7H17v-2h1.5a1.5 1.5 0 0 0 0-3H17V8ZM10 14.6s-3-1.8-3-3.8a1.5 1.5 0 0 1 3-.5 1.5 1.5 0 0 1 3 .5c0 2-3 3.8-3 3.8Z"/></svg>
+              Support on Ko-fi
+            </a>
+            <p class="kofi-alt">Can't donate? A <a href="https://github.com/JoshuaSayo/tabwheel">star on GitHub</a> helps too.</p>
+          </div>
         </div>
       </div>
     </section>

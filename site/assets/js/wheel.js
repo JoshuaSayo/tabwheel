@@ -101,7 +101,9 @@ export class Wheel {
     const n = this.slots;
     const span = 360 / n;
 
-    if (this.items.length > 0 && dx * dx + dy * dy > deadzone * deadzone) {
+    if (dx * dx + dy * dy <= deadzone * deadzone) {
+      this.lastMouseSlot = -1;
+    } else if (this.items.length > 0) {
       let a = (Math.atan2(dx, -dy) * 180) / Math.PI;
       if (a < 0) a += 360;
       const slot = Math.floor(((a + span / 2) % 360) / span);

@@ -139,11 +139,12 @@ impl Session {
         }
     }
 
-    /// The window a quick Alt+Tab tap goes to: the previous one, or the last one with Shift.
-    pub fn quick_pick(&self, reverse: bool, icons: &mut dyn IconSource) -> Option<WheelItem> {
-        let home = self.items_for(self.home_tab, icons);
-        let sel = start_index(home.len(), reverse);
-        home.get(sel).cloned()
+    /// Only an explicit commit can switch windows, including during a quick tap.
+    pub fn selection_for(&self, cmd: Command) -> Option<WheelItem> {
+        match cmd {
+            Command::Commit => self.wheel.selected_item().cloned(),
+            _ => None,
+        }
     }
 
     /// Fill the wheel for a fresh open on the desktop you're on.
@@ -283,7 +284,14 @@ mod tests {
         let mut s = Session::new(Settings::default());
         s.load(vec![], 0, vec![win(1, "a", 0), win(2, "b", 0), win(3, "c", 0)]);
         assert_eq!(s.wheel.tab_names, vec!["Apps", "Pinned"]);
-        assert_eq!(s.quick_pick(false, &mut NoIcons).unwrap().win, 2);
-        assert_eq!(s.quick_pick(true, &mut NoIcons).unwrap().win, 3);
+        s.begin(false, false, &mut NoIcons);
+        assert!(s.selection_for(Command::Cancel).is_none());
+        assert_eq!(s.selection_for(Command::Commit).unwrap().win, 2);
+        s.wheel.step(1);
+        assert_eq!(s.selection_for(Command::Commit).unwrap().win, 3);
+        s.begin(true, false, &mut NoIcons);
+        assert_eq!(s.selection_for(Command::Commit).unwrap().win, 3);
+        s.switch_tab(1, &mut NoIcons);
+        assert!(s.selection_for(Command::Commit).is_none());
     }
 }

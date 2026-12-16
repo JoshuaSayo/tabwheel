@@ -234,11 +234,15 @@ impl SettingsWindow {
 }
 
 /// Translate a keysym to the UI's keys.
-pub fn key(sym: u32) -> Option<Key> {
+pub fn key(sym: u32, shift: bool) -> Option<Key> {
     use super::x11::*;
     Some(match sym {
         XK_ESCAPE => Key::Escape,
         XK_RETURN | XK_KP_ENTER => Key::Enter,
+        0x20 => Key::Space,
+        XK_TAB | XK_ISO_LEFT_TAB => Key::Tab { reverse: shift || sym == XK_ISO_LEFT_TAB },
+        XK_LEFT => Key::Left,
+        XK_RIGHT => Key::Right,
         XK_UP => Key::Up,
         XK_DOWN => Key::Down,
         XK_PAGE_UP => Key::PageUp,

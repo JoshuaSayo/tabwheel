@@ -199,7 +199,10 @@ impl Wheel {
         let span = 360.0 / n as f32;
 
         // Mouse "flick": the direction of the cursor from the centre picks the slice.
-        if !self.items.is_empty() && dx * dx + dy * dy > deadzone * deadzone {
+        if dx * dx + dy * dy <= deadzone * deadzone {
+            // Re-arm the same direction without overriding a keyboard selection at rest.
+            self.last_mouse_slot = -1;
+        } else if !self.items.is_empty() {
             let mut a = dx.atan2(-dy).to_degrees();
             if a < 0.0 {
                 a += 360.0;
@@ -616,6 +619,20 @@ mod tests {
         assert_eq!((w.selected, w.page()), (7, 0));
         w.step(-8);
         assert_eq!(w.selected, 11);
+    }
+
+    #[test]
+    fn same_direction_counts_again_after_returning_to_center() {
+        let mut w = Wheel::new(250.0, (0x4F, 0xA3, 0xFF));
+        w.reset((0..4).map(|i| item(&i.to_string())).collect(), 0);
+        w.update(0.01, 100.0, 0.0, 26.0);
+        w.step(1);
+        w.update(0.01, 100.0, 0.0, 26.0);
+        assert_eq!(w.selected, 2, "a stationary pointer must not undo a key press");
+        w.update(0.01, 0.0, 0.0, 26.0);
+        assert_eq!(w.selected, 2);
+        w.update(0.01, 100.0, 0.0, 26.0);
+        assert_eq!(w.selected, 1);
     }
 
     #[test]

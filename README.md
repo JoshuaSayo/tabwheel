@@ -68,13 +68,13 @@ it's yours to tune: animation, speed, colours, backdrop and more, all with a liv
 
 | Input | Action |
 | --- | --- |
-| <kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> | Next / previous app |
+| <kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> | Next / previous app. Arrow keys also work. |
 | Move the mouse | Point at a slice to select it (the cursor is hidden and kept near the centre) |
 | Release <kbd>Alt</kbd> | Switch to the selected app ("equip") |
 | Left click / <kbd>Enter</kbd> | Switch right away |
 | <kbd>Q</kbd> / <kbd>E</kbd> | Switch tabs: one per virtual desktop (or **APPS** if you only use one), plus **PINNED** |
 | <kbd>P</kbd> | Pin or unpin the selected app (pinned apps launch if they aren't running) |
-| Mouse wheel | Next page, when you have more than 10 windows |
+| Mouse wheel or <kbd>Page Up</kbd> / <kbd>Page Down</kbd> | Previous / next page when you have more than 10 windows |
 | <kbd>Esc</kbd> / right click | Close without switching |
 
 A quick Alt+Tab tap (release before the wheel appears) jumps straight to your previous window, like normal.
@@ -96,7 +96,7 @@ desktop. Picking one slides you over to that desktop and focuses the app.
 ## Install on Windows
 
 1. **Download** [`TabWheel.exe`](https://github.com/JoshuaSayo/tabwheel/releases/latest/download/TabWheel.exe) from the latest [release](../../releases/latest). It's standalone, so it needs nothing installed.
-2. **Run it.** Windows SmartScreen may show a blue *"Windows protected your PC"* box because the app isn't code-signed yet. Click **More info**, then **Run anyway**.
+2. **[Check the download](#check-your-download)** before opening it, then **run it.** Windows SmartScreen may show a blue *"Windows protected your PC"* box because the app isn't code-signed yet. Click **More info**, then **Run anyway**.
 3. **Set it up.** The first time, a welcome window opens where you choose whether TabWheel starts with Windows, how it
    updates, and how the wheel looks and moves. Then **hold Alt and press Tab**. A wheel icon sits in your system tray;
    click it any time to get back to the settings.
@@ -110,19 +110,28 @@ turned it on) and **Start with Windows** in its settings, right-click the tray i
 
 ### Check your download
 
-Each [release](../../releases/latest) lists the SHA-256 checksum of every file and links to its
-[VirusTotal](https://www.virustotal.com) scan. The website shows the same for the current version. To check a file
-you downloaded:
+Compare the **entire SHA-256** with the value for your exact filename and version in the
+[release notes](../../releases). If they differ, don't run the file. From the download folder on Windows, run
 
 ```powershell
-Get-FileHash .\TabWheel.exe            # compare with the SHA-256 in the release notes
-gh attestation verify .\TabWheel.exe --repo JoshuaSayo/tabwheel   # proves GitHub Actions built it from this repo
+Get-FileHash .\TabWheel.exe -Algorithm SHA256
+# Optional, if GitHub CLI is installed and the release includes an attestation
+gh attestation verify .\TabWheel.exe --repo JoshuaSayo/tabwheel
 ```
+
+On Linux, check the archive before extracting it.
+
+```sh
+sha256sum TabWheel-linux-x86_64.tar.gz
+```
+
+A matching hash confirms that the download matches the published file. It cannot establish that the software is safe.
+Review any antivirus warnings and the VirusTotal report when available. You can also [build from source](#build-from-source).
 
 The exe's properties name the publisher (JoshuaSayo), the version and this repository. TabWheel isn't code-signed, and
 a keyboard hook plus screen capture plus self-updating is what some heuristic antivirus engines look for, so one or
 two lesser-known engines on VirusTotal sometimes flag a release. Those are false positives and get reported to the
-vendor; the source is all here if you'd rather [build it yourself](#build-from-source).
+vendor.
 
 ## Linux
 
@@ -173,8 +182,10 @@ Wayland it shows a message and exits. Pick the **Xorg / X11** session on your lo
 
 ## Settings
 
-Click the tray icon (or start TabWheel again) to open the settings. Every change applies right away and shows in the
-preview:
+Click the tray icon (or start TabWheel again) to open the settings. Changes apply right away and show in the preview.
+
+Use **Tab** and **Shift+Tab** to move between controls. **Space** or **Enter** activates a button or switch.
+Use **Left** and **Right** to change colours, options and sliders. **Esc** closes settings and keeps your changes.
 
 | Section | Settings |
 | --- | --- |
@@ -196,8 +207,10 @@ With **Check for updates** on (the default), TabWheel asks GitHub for the latest
 then once a day. When there's a new version it shows a notification; click it to see what's new and choose **Update now**
 or **Skip this version**. Tick **Install updates automatically** to skip the question. The download comes only from
 this repository's releases, and it's checked against the size and SHA-256 checksum GitHub publishes before anything is
-replaced; then TabWheel swaps the file and restarts itself. The check sends nothing about you or your computer, just
-a plain request for the release list. Turn **Check for updates** off and TabWheel never goes online.
+replaced. TabWheel then swaps the file and restarts itself. Turn **Check for updates** off to stop automatic checks.
+The check sends nothing about you or your computer, just a plain request for the latest release.
+**Check now** still contacts GitHub when you choose it. Disabling automatic checks or automatic installation before
+an automatic download finishes prevents it from installing.
 
 ### Games and admin apps
 
@@ -256,14 +269,18 @@ Double-click **`publish.bat`** to get a standalone `TabWheel.exe` in `dist\`. No
 **Linux:** install the ALSA headers (`sudo apt install libasound2-dev`, `sudo dnf install alsa-lib-devel`, or
 `sudo pacman -S alsa-lib`), then run `cargo run --release`. The binary is `target/release/tabwheel`.
 
-`cargo test` runs the unit tests. Every push builds both versions; see the **Actions** tab.
+`cargo test --locked --release` runs the app tests, including the release-only check that ignores local update
+fixtures. Run `node --test tests/site.test.mjs` with Node.js 22.7+ to test the browser wheel and download metadata.
+Pushes to main and pull requests build both versions.
 
 **Releasing:** bump `version` in `Cargo.toml` and merge to main. The build then creates a release `v<version>` with
 `TabWheel.exe` and `TabWheel-linux-x86_64.tar.gz` attached.
 
-**Website:** the landing page at [tabwheel.vercel.app](https://tabwheel.vercel.app) lives in [`site/`](site/). It's plain
-HTML, CSS and JavaScript with no build step. Vercel deploys it from `main` (root directory `site`) and
-builds a preview for every pull request.
+**Website:** [tabwheel.vercel.app](https://tabwheel.vercel.app) lives in [`site/`](site/). From the repository root, run
+`npm ci --prefix site --ignore-scripts` and `npm run build --prefix site`. Serve `site/dist/` as the web root.
+The build copies the static page and bundles the 3D wheel with Three.js and its license. The preview wheel uses
+SVG when motion is reduced or WebGL is unavailable. Vercel builds pull request previews and deploys from `main`
+with `site` as the project root.
 
 ## How it works
 

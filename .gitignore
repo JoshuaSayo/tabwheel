@@ -1,4 +1,6 @@
 /target/
 /dist/
+/site/node_modules/
+/site/dist/
 bin/
 obj/

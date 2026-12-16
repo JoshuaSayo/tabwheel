@@ -57,13 +57,16 @@ pub const SETUP_VERSION: u32 = 1;
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct Settings {
+    #[serde(deserialize_with = "lenient_true")]
     pub sounds: bool,
     /// Click sound volume, 0-100.
     #[serde(deserialize_with = "lenient")]
     pub volume: u32,
     /// Accent colour of the highlighted slice, as #RRGGBB.
+    #[serde(deserialize_with = "read_accent")]
     pub accent: String,
     /// Wheel outer radius in DIPs (logical pixels).
+    #[serde(deserialize_with = "read_radius")]
     pub radius: f64,
     /// "Replace Alt+Tab": off gives the system switcher back.
     #[serde(deserialize_with = "lenient")]
@@ -100,6 +103,7 @@ pub struct Settings {
     /// can draw over it. Off: draw over it anyway (fine for borderless and most modern games).
     #[serde(deserialize_with = "lenient_true")]
     pub fullscreen_games: bool,
+    #[serde(deserialize_with = "read_pins")]
     pub pinned: Vec<PinnedApp>,
 }
 
@@ -125,6 +129,24 @@ impl Default for Settings {
             pinned: Vec::new(),
         }
     }
+}
+
+fn read_accent<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(value.as_str().filter(|s| parse_hex_color(s).is_some()).map(str::to_owned).unwrap_or_else(|| Settings::default().accent))
+}
+
+fn read_radius<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(value.as_f64().unwrap_or_else(|| Settings::default().radius))
+}
+
+fn read_pins<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<PinnedApp>, D::Error> {
+    let entries: Vec<serde_json::Value> = lenient(d)?;
+    Ok(entries.into_iter()
+        .filter_map(|entry| PinnedApp::deserialize(entry).ok())
+        .filter(|pin| !pin.path.trim().is_empty())
+        .collect())
 }
 
 /// Like [`lenient`], for a flag that's on unless the file says otherwise.
@@ -230,7 +252,11 @@ fn clamp_or(v: f64, lo: f64, hi: f64, fallback: f32) -> f32 {
 }
 
 fn parse_hex_color(s: &str) -> Option<(u8, u8, u8)> {
-    let h = s.trim().trim_start_matches('#');
+    let s = s.trim();
+    let h = s.strip_prefix('#').unwrap_or(s);
+    if !h.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
     let h = match h.len() {
         6 => h,
         8 => &h[2..], // #AARRGGBB, like WPF accepts
@@ -301,6 +327,26 @@ mod tests {
         assert_eq!((s.animation, s.background, s.highlight), (Animation::Pop, Background::Gray, Highlight::Slide));
         assert!(s.needs_setup());
         assert!(s.fullscreen_games && !s.run_as_admin);
+    }
+
+    #[test]
+    fn bad_fields_keep_valid_pins_and_preferences() {
+        let s: Settings = serde_json::from_str(r#"{
+            "Sounds":null, "Accent":42, "Radius":"large", "CheckForUpdates":false,
+            "Pinned":[null, {"Path":5}, {}, {"Path":"app.exe","Name":"App"}]
+        }"#).unwrap();
+        assert!(s.sounds && !s.check_for_updates);
+        assert_eq!(s.radius(), 250.0);
+        assert_eq!(s.accent, Settings::default().accent);
+        assert_eq!(s.pinned.len(), 1);
+        assert_eq!(s.pinned[0].path, "app.exe");
+    }
+
+    #[test]
+    fn only_hex_digits_are_valid_including_the_optional_alpha() {
+        assert_eq!(parse_hex_color("#AAff8844"), Some((255, 136, 68)));
+        assert_eq!(parse_hex_color("#zzff8844"), None);
+        assert_eq!(parse_hex_color("#€12345"), None);
     }
 
     #[test]

@@ -54,6 +54,11 @@ pub fn register_class() {
 }
 
 fn post(cmd: Command) {
+    // As with the keyboard hook, end the gesture at the input source. Clearing ACTIVE
+    // later in the controller could cancel the next Alt+Tab already queued by the hook.
+    if matches!(cmd, Command::Commit | Command::Cancel) {
+        super::hook::ACTIVE.store(false, Ordering::SeqCst);
+    }
     let target = CONTROLLER.load(Ordering::SeqCst) as HWND;
     unsafe { PostMessageW(target, super::hook::WM_APP_COMMAND, cmd.to_u32() as WPARAM, 0) };
 }
