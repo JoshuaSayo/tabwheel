@@ -16,3 +16,19 @@ export function releaseAsset(release, platform) {
     notes: `${releases}/tag/${tag}`,
   };
 }
+
+// Which app file a link downloads, so the site can count downloads per platform.
+export function downloadPlatform(href) {
+  let url;
+  try { url = new URL(href); } catch { return null; }
+  if (url.origin !== 'https://github.com') return null;
+  const path = url.pathname;
+  if (!path.startsWith('/JoshuaSayo/tabwheel/releases/')) return null;
+  for (const [platform, name] of Object.entries(files)) {
+    if (path === `/JoshuaSayo/tabwheel/releases/latest/download/${name}`
+      || new RegExp(`^/JoshuaSayo/tabwheel/releases/download/v\\d+\\.\\d+\\.\\d+/${name.replace(/\./g, '\\.')}$`).test(path)) {
+      return platform;
+    }
+  }
+  return null;
+}
