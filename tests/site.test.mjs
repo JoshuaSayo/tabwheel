@@ -15,6 +15,7 @@ test('download links and full checksums use the right platform, filename and tag
   assert.equal(releaseAsset(release, 'windows').checksum, 'a'.repeat(64));
   assert.equal(releaseAsset(release, 'linux').checksum, 'b'.repeat(64));
   assert.equal(releaseAsset(release, 'linux').url, linux.browser_download_url);
+  assert.equal(releaseAsset(release, 'windows').tracked, 'https://download-tracker-sooty.vercel.app/dl/tabwheel/v1.2.3/TabWheel.exe');
   assert.equal(releaseAsset({ ...release, assets: [null, { ...linux, size: 0 }] }, 'linux'), null);
   assert.equal(releaseAsset({ ...release, tag_name: ['v1.2.3'] }, 'windows'), null);
   assert.equal(releaseAsset({ ...release, assets: [{ ...windows, browser_download_url: linux.browser_download_url }] }, 'windows'), null);

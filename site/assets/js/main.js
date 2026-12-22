@@ -71,7 +71,7 @@ fetch('https://api.github.com/repos/JoshuaSayo/tabwheel/releases/latest', { head
     }
     for (const [platform, file] of Object.entries({ windows: exe, linux })) {
       if (!file) continue;
-      document.querySelectorAll(`a[href="${file.latest}"]`).forEach((link) => { link.href = file.url; });
+      document.querySelectorAll(`a[href="${file.latest}"]`).forEach((link) => { link.href = file.tracked; });
       const row = verify?.querySelector(`[data-verify="${platform}"]`);
       if (!row || !file.checksum) continue;
       row.querySelector('[data-verify-sum]').textContent = file.checksum;
