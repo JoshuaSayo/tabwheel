@@ -37,3 +37,16 @@ test('a fresh flick can reselect a direction after keyboard navigation', () => {
   w.update(0.01, 100, 0);
   assert.equal(w.selected, 1);
 });
+
+test('download clicks are counted for the right platform only', async () => {
+  const { downloadPlatform } = await import('../site/assets/js/release.js');
+  const base = 'https://github.com/JoshuaSayo/tabwheel/releases/';
+  assert.equal(downloadPlatform(base + 'latest/download/TabWheel.exe'), 'windows');
+  assert.equal(downloadPlatform(base + 'download/v0.5.0/TabWheel.exe'), 'windows');
+  assert.equal(downloadPlatform(base + 'latest/download/TabWheel-linux-x86_64.tar.gz'), 'linux');
+  assert.equal(downloadPlatform(base + 'download/v0.5.0/TabWheel-linux-x86_64.tar.gz'), 'linux');
+  assert.equal(downloadPlatform(base + 'latest'), null);
+  assert.equal(downloadPlatform(base + 'download/v0.5.0/TabWheelXexe'), null);
+  assert.equal(downloadPlatform('https://example.com/JoshuaSayo/tabwheel/releases/latest/download/TabWheel.exe'), null);
+  assert.equal(downloadPlatform('not a url'), null);
+});

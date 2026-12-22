@@ -1,7 +1,7 @@
 import { initDemo } from './demo.js';
 import { initDial } from './dial.js';
 import { Sounds } from './sounds.js';
-import { releaseAsset } from './release.js';
+import { downloadPlatform, releaseAsset } from './release.js';
 
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -82,6 +82,15 @@ fetch('https://api.github.com/repos/JoshuaSayo/tabwheel/releases/latest', { head
     if (notes) notes.href = (exe || linux).notes;
   })
   .catch(() => { /* offline or rate-limited: keep the static text */ });
+
+// ---------- download counts ----------
+// Vercel Web Analytics is cookieless. Each click on a download link is recorded as a
+// view of /download/windows or /download/linux, which gives downloads by country.
+document.addEventListener('click', (e) => {
+  const link = e.target.closest?.('a[href]');
+  const platform = link && downloadPlatform(link.href);
+  if (platform) window.va?.('pageview', { route: '/download/' + platform, path: '/download/' + platform });
+});
 
 // ---------- download: show what happens next ----------
 const toast = document.querySelector('[data-dl-toast]');
