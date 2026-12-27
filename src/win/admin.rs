@@ -96,7 +96,7 @@ unsafe fn pwstr(p: *const u16) -> String {
 
 /// One task per Windows account, in case several people use TabWheel on the same PC.
 fn task_name() -> Option<String> {
-    // Keep the original task name, but derive it from Windows rather than the environment.
+    // Use the signed-in Windows account and preserve the names of existing tasks.
     let mut buf = [0u16; 257];
     let mut len = buf.len() as u32;
     if unsafe { GetUserNameW(buf.as_mut_ptr(), &mut len) } == 0 || len <= 1 {
@@ -164,22 +164,18 @@ fn task_command(action: Task<'_>) -> Option<Command> {
     Some(cmd)
 }
 
-fn schtasks(action: Task<'_>) -> bool {
-    task_command(action).is_some_and(|mut cmd| cmd.status().is_ok_and(|s| s.success()))
+fn schtasks(action: Task<'_>) -> Result<bool, i32> {
+    let mut cmd = task_command(action).ok_or(ERR_TASK)?;
+    cmd.status().map(|s| s.success()).map_err(|_| ERR_TASK)
 }
 
-pub fn task_exists() -> bool {
-    schtasks(Task::Query)
-}
-
-/// The task is there and so is the copy it runs.
+/// If Windows cannot confirm the task is ready, continue in the normal app.
 pub fn task_ready() -> bool {
-    admin_exe().is_some_and(|p| p.exists()) && task_exists()
+    admin_exe().is_some_and(|p| p.is_file()) && schtasks(Task::Query) == Ok(true)
 }
 
-/// Ask Task Scheduler to start the administrator copy (no prompt: that was the point).
 pub fn start_task() -> bool {
-    schtasks(Task::Run)
+    schtasks(Task::Run) == Ok(true)
 }
 
 fn xml_escape(s: &str) -> String {
@@ -281,33 +277,34 @@ fn install(sid: &str) -> Result<(), i32> {
     }
     xml.write_all(&bytes).map_err(|_| ERR_TASK)?;
     let path = xml.into_temp_path();
-    if schtasks(Task::Create(&path)) {
+    if schtasks(Task::Create(&path))? {
         Ok(())
     } else {
         Err(ERR_TASK)
     }
 }
 
-/// Remove the task and the Program Files copy. Needs administrator rights.
+fn remove_task(mut run: impl FnMut(Task<'_>) -> Result<bool, i32>) -> Result<(), i32> {
+    if !run(Task::Delete)? || run(Task::Query)? {
+        return Err(ERR_TASK);
+    }
+    Ok(())
+}
+
+/// Leave the protected copy intact unless Windows confirms removal of the task.
 fn uninstall() -> Result<(), i32> {
     if !is_elevated() {
         return Err(ERR_NOT_ELEVATED);
     }
-    schtasks(Task::Delete);
-    if let Some(target) = admin_exe() {
-        // In this order: Windows empties the folder before removing it at the next restart.
-        delete_soon(&target);
-        delete_soon(&target.with_file_name("TabWheel.old.exe"));
-        delete_soon(&target.with_file_name("TabWheel.new.exe"));
-        if let Some(dir) = target.parent() {
-            delete_soon(dir);
-        }
+    let target = admin_exe().ok_or(ERR_COPY)?;
+    remove_task(schtasks)?;
+    delete_soon(&target);
+    delete_soon(&target.with_file_name("TabWheel.old.exe"));
+    delete_soon(&target.with_file_name("TabWheel.new.exe"));
+    if let Some(dir) = target.parent() {
+        delete_soon(dir);
     }
-    if task_exists() {
-        Err(ERR_TASK)
-    } else {
-        Ok(())
-    }
+    Ok(())
 }
 
 fn helper_request(args: &[String]) -> Result<(Op, &str), i32> {
@@ -341,7 +338,7 @@ pub fn helper(args: &[String]) -> i32 {
 fn message(code: i32) -> String {
     match code {
         ERR_COPY => "Couldn't copy TabWheel into Program Files.".into(),
-        ERR_TASK => "Windows wouldn't set up the scheduled task.".into(),
+        ERR_TASK => "Windows couldn't confirm the scheduled task change.".into(),
         ERR_USER => "This needs your own account to be an administrator.".into(),
         ERR_NOT_ELEVATED => "Windows didn't give administrator rights.".into(),
         _ => format!("Setup failed (code {code})."),
@@ -359,6 +356,12 @@ pub fn setup(op: Op, parent: HWND) -> Result<(), String> {
             Op::Uninstall => uninstall(),
         };
         return r.map_err(message);
+    }
+    if op == Op::Uninstall && !schtasks(Task::Query).map_err(message)? {
+        let copy = admin_exe().ok_or_else(|| message(ERR_COPY))?;
+        if !copy.try_exists().map_err(|_| message(ERR_COPY))? {
+            return Ok(()); // Nothing was set up. No permission prompt needed.
+        }
     }
     let params = match op {
         Op::Install => format!("--admin-task install {sid}"),
@@ -423,6 +426,11 @@ pub fn open_unelevated(path: &str) -> bool {
     system_folder(true).is_some_and(|dir| Command::new(dir.join("explorer.exe")).arg(path).spawn().is_ok())
 }
 
+/// Never give an editor administrator rights if opening the file through Explorer failed.
+pub fn open_in_notepad(path: &str) -> bool {
+    !is_elevated() && system_folder(false).is_some_and(|dir| Command::new(dir.join("notepad.exe")).arg(path).spawn().is_ok())
+}
+
 /// Wait up to `secs` for another process's window of `class` (the copy we just started).
 pub fn wait_for_other(class: &str, secs: u64) -> bool {
     let class = wide(class);
@@ -449,6 +457,20 @@ pub fn wait_for_other(class: &str, secs: u64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn removal_requires_a_successful_delete_and_confirmation() {
+        let check = |delete, query| remove_task(|action| match action {
+            Task::Delete => delete,
+            Task::Query => query,
+            _ => panic!("unrelated operation"),
+        });
+        assert_eq!(check(Ok(true), Ok(false)), Ok(()));
+        assert_eq!(check(Ok(false), Ok(false)), Err(ERR_TASK));
+        assert_eq!(check(Err(ERR_TASK), Ok(false)), Err(ERR_TASK));
+        assert_eq!(check(Ok(true), Err(ERR_TASK)), Err(ERR_TASK));
+        assert_eq!(check(Ok(true), Ok(true)), Err(ERR_TASK));
+    }
 
     #[test]
     fn admin_helper_requires_an_exact_operation_and_an_account() {

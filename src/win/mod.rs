@@ -511,26 +511,45 @@ fn install_exe(bytes: &[u8]) -> Result<(), String> {
     })
 }
 
-fn replace_exe(exe: &std::path::Path, bytes: &[u8], restart: impl FnOnce() -> std::io::Result<()>) -> Result<(), String> {
+fn move_without_overwriting(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::MoveFileW;
 
+    let path = |p: &std::path::Path| p.as_os_str().encode_wide().chain(Some(0)).collect::<Vec<_>>();
+    if unsafe { MoveFileW(path(from).as_ptr(), path(to).as_ptr()) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+fn replace_exe(exe: &std::path::Path, bytes: &[u8], restart: impl FnOnce() -> std::io::Result<()>) -> Result<(), String> {
     let dir = exe.parent().ok_or("Can't tell where TabWheel is installed.")?;
     let new = update::stage_executable(dir, bytes).map_err(|e| format!("Couldn't write the update in {} ({e}).", dir.display()))?;
     let old = old_exe_path(exe);
-    let path = |p: &std::path::Path| p.as_os_str().encode_wide().chain(Some(0)).collect::<Vec<_>>();
-    // Never overwrite a pre-existing backup or another file with the same name.
-    if unsafe { MoveFileW(path(exe).as_ptr(), path(&old).as_ptr()) } == 0 {
-        return Err(format!("Couldn't back up TabWheel.exe ({}).", std::io::Error::last_os_error()));
-    }
-    let result = new.persist_noclobber(exe).map_err(|e| e.error)
-        .and_then(|_| lock_verified_exe(exe, bytes))
-        .and_then(|_guard| restart());
-    if let Err(e) = result {
+    move_without_overwriting(exe, &old).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AlreadyExists {
+            format!("A backup already exists at {}. Close older copies, move the backup elsewhere and retry.", old.display())
+        } else {
+            format!("Couldn't back up TabWheel.exe ({e}).")
+        }
+    })?;
+    put_update_in_place(new, exe, &old)?;
+    if let Err(e) = lock_verified_exe(exe, bytes).and_then(|_guard| restart()) {
         if let Err(restore) = std::fs::rename(&old, exe) {
             return Err(format!("Couldn't start the update ({e}) or restore the previous copy at {} ({restore}).", old.display()));
         }
         return Err(format!("Couldn't start the new version ({e}). The previous version was restored."));
+    }
+    Ok(())
+}
+
+fn put_update_in_place(new: tempfile::TempPath, exe: &std::path::Path, old: &std::path::Path) -> Result<(), String> {
+    if let Err(e) = new.persist_noclobber(exe) {
+        // Another file may have appeared after we moved the running copy. Leave both intact.
+        if let Err(restore) = move_without_overwriting(old, exe) {
+            return Err(format!("Couldn't replace TabWheel.exe ({}). The previous copy is at {} ({restore}).", e.error, old.display()));
+        }
+        return Err(format!("Couldn't replace TabWheel.exe ({}). The previous version was restored.", e.error));
     }
     Ok(())
 }
@@ -668,8 +687,8 @@ impl App {
                 Action::OpenSettingsFile => {
                     self.session.settings.save();
                     let path = settings::file_path().to_string_lossy().into_owned();
-                    if !native::shell_open(&path) {
-                        let _ = std::process::Command::new("notepad.exe").arg(&path).spawn();
+                    if !native::shell_open(&path) && !admin::open_in_notepad(&path) {
+                        native::message_box(&format!("Couldn't open the settings file. You can edit it at {path}."));
                     }
                 }
                 Action::PlayTick => sounds::play(Sound::Tick),
@@ -707,11 +726,7 @@ impl App {
         let hwnd = self.hwnd as isize;
         let tx = self.admin_tx.clone();
         std::thread::spawn(move || {
-            let r = if !on && !admin::is_elevated() && !admin::task_exists() {
-                Ok(()) // nothing was set up, so nothing to remove (and no prompt)
-            } else {
-                admin::setup(if on { admin::Op::Install } else { admin::Op::Uninstall }, parent as HWND)
-            };
+            let r = admin::setup(if on { admin::Op::Install } else { admin::Op::Uninstall }, parent as HWND);
             let _ = tx.send((on, r));
             unsafe { PostMessageW(hwnd as HWND, WM_APP_ADMIN, 0, 0) };
         });
@@ -1063,9 +1078,25 @@ mod install_tests {
         fs::write(&backup, b"unrelated").unwrap();
         assert!(lock_verified_exe(&exe, b"changed!").is_err());
         assert!(lock_verified_exe(&exe, b"short").is_err());
-        assert!(replace_exe(&exe, b"verified", || panic!("should not start")).is_err());
+        let error = replace_exe(&exe, b"verified", || panic!("should not start")).unwrap_err();
+        assert!(error.contains("App.old.exe"));
         assert_eq!(fs::read(&exe).unwrap(), b"original");
         assert_eq!(fs::read(&backup).unwrap(), b"unrelated");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn a_conflicting_destination_is_not_overwritten_during_recovery() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("App.exe");
+        let backup = old_exe_path(&exe);
+        fs::write(&backup, b"original").unwrap();
+        let new = update::stage_executable(dir.path(), b"verified").unwrap();
+        fs::write(&exe, b"conflict").unwrap();
+        let error = put_update_in_place(new, &exe, &backup).unwrap_err();
+        assert!(error.contains("App.old.exe"));
+        assert_eq!(fs::read(&exe).unwrap(), b"conflict");
+        assert_eq!(fs::read(&backup).unwrap(), b"original");
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
     }
 
