@@ -506,28 +506,68 @@ fn old_exe_path(exe: &std::path::Path) -> std::path::PathBuf {
 /// into place, start it. Any failure puts things back.
 fn install_exe(bytes: &[u8]) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    replace_exe(&exe, bytes, || {
+        std::process::Command::new(&exe).arg("--updated").env_remove(update::TEST_DIR_VAR).spawn().map(|_| ())
+    })
+}
+
+fn replace_exe(exe: &std::path::Path, bytes: &[u8], restart: impl FnOnce() -> std::io::Result<()>) -> Result<(), String> {
     let stem = exe.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "TabWheel".into());
     let new = exe.with_file_name(format!("{stem}.new.exe"));
-    let old = old_exe_path(&exe);
+    let old = old_exe_path(exe);
     let folder = exe.parent().map(|p| p.display().to_string()).unwrap_or_default();
     std::fs::write(&new, bytes).map_err(|_| format!("TabWheel can't write to {folder}. Download the new version from tabwheel.vercel.app instead."))?;
     let _ = std::fs::remove_file(&old);
-    if let Err(e) = std::fs::rename(&exe, &old) {
+    if let Err(e) = std::fs::rename(exe, &old) {
         let _ = std::fs::remove_file(&new);
         return Err(format!("Couldn't replace TabWheel.exe ({e})."));
     }
-    if let Err(e) = std::fs::rename(&new, &exe) {
-        let _ = std::fs::rename(&old, &exe);
+    if let Err(e) = std::fs::rename(&new, exe) {
+        let _ = std::fs::rename(&old, exe);
         let _ = std::fs::remove_file(&new);
         return Err(format!("Couldn't replace TabWheel.exe ({e})."));
     }
-    if let Err(e) = std::process::Command::new(&exe).arg("--updated").env_remove(update::TEST_DIR_VAR).spawn() {
-        let _ = std::fs::rename(&exe, &new);
-        let _ = std::fs::rename(&old, &exe);
+    if let Err(e) = restart() {
+        let _ = std::fs::rename(exe, &new);
+        let _ = std::fs::rename(&old, exe);
         let _ = std::fs::remove_file(&new);
         return Err(format!("Couldn't start the new version ({e})."));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod install_tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn protect_the_verified_copy_until_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("Test app.exe");
+        let sibling = dir.path().join("Test app.new.exe");
+        fs::write(&exe, b"original").unwrap();
+        fs::write(&sibling, b"unrelated").unwrap();
+        replace_exe(&exe, b"verified", || {
+            assert_eq!(fs::read(&exe)?, b"verified");
+            assert!(fs::OpenOptions::new().write(true).open(&exe).is_err());
+            assert!(fs::rename(&exe, dir.path().join("moved")).is_err());
+            Ok(())
+        }).unwrap();
+        assert_eq!(fs::read(&sibling).unwrap(), b"unrelated");
+        assert_eq!(fs::read(old_exe_path(&exe)).unwrap(), b"original");
+        assert_eq!(fs::read(&exe).unwrap(), b"verified");
+    }
+
+    #[test]
+    fn failed_restart_restores_the_previous_executable() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("App.exe");
+        fs::write(&exe, b"original").unwrap();
+        assert!(replace_exe(&exe, b"verified", || Err(std::io::Error::other("start failed"))).is_err());
+        assert_eq!(fs::read(&exe).unwrap(), b"original");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
 }
 
 /// The tray menu runs a modal loop, so the app state isn't borrowed while it's open.
