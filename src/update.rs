@@ -15,7 +15,7 @@ const LATEST: &str = "https://api.github.com/repos/JoshuaSayo/tabwheel/releases/
 const DOWNLOAD_PREFIX: &str = "https://github.com/JoshuaSayo/tabwheel/releases/download/";
 pub const USER_AGENT: &str = concat!("TabWheel/", env!("CARGO_PKG_VERSION"));
 const MAX_METADATA_BYTES: u64 = 4 << 20;
-const MAX_DOWNLOAD_BYTES: u64 = 256 << 20;
+pub const MAX_DOWNLOAD_BYTES: u64 = 256 << 20;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Release {
