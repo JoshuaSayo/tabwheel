@@ -118,8 +118,8 @@ struct App {
 pub fn run() {
     let args: Vec<String> = std::env::args().collect();
     // Run by the UAC prompt to set up or remove "Run as administrator"; see admin.rs.
-    if let Some(i) = args.iter().position(|a| a == "--admin-task") {
-        std::process::exit(admin::helper(&args[i + 1..]));
+    if args.get(1).is_some_and(|a| a == "--admin-task") {
+        std::process::exit(admin::helper(&args[2..]));
     }
     let updated = args.iter().any(|a| a == "--updated");
     // Started by the "Run as administrator" task, right after the normal copy stepped aside.
