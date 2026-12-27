@@ -106,6 +106,20 @@ impl UpdateState {
     }
 }
 
+/// Create a fresh file on the target volume. Failed installs drop it automatically.
+pub fn stage_executable(dir: &std::path::Path, bytes: &[u8]) -> std::io::Result<tempfile::TempPath> {
+    use std::io::Write;
+    let mut file = tempfile::NamedTempFile::new_in(dir)?;
+    file.write_all(bytes)?;
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        file.as_file().set_permissions(std::fs::Permissions::from_mode(0o755))?;
+    }
+    file.as_file().sync_all()?;
+    Ok(file.into_temp_path())
+}
+
 /// The release file for this platform.
 pub fn asset_name() -> Option<&'static str> {
     if cfg!(windows) {
