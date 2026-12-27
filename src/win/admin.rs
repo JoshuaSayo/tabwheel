@@ -287,13 +287,20 @@ fn uninstall() -> Result<(), i32> {
     }
 }
 
-/// `TabWheel.exe --admin-task install <sid>` or `--admin-task uninstall`: what the UAC prompt runs.
-pub fn helper(args: &[String]) -> i32 {
-    let r = match args.first().map(String::as_str) {
-        Some("install") => install(args.get(1).map(String::as_str)),
-        Some("uninstall") => uninstall(),
+fn helper_request(args: &[String]) -> Result<(Op, Option<&str>), i32> {
+    match args.first().map(String::as_str) {
+        Some("install") => Ok((Op::Install, args.get(1).map(String::as_str))),
+        Some("uninstall") => Ok((Op::Uninstall, None)),
         _ => Err(ERR_USAGE),
-    };
+    }
+}
+
+/// The command issued after the Windows permission prompt.
+pub fn helper(args: &[String]) -> i32 {
+    let r = helper_request(args).and_then(|(op, sid)| match op {
+        Op::Install => install(sid),
+        Op::Uninstall => uninstall(),
+    });
     r.err().unwrap_or(OK)
 }
 
@@ -407,6 +414,20 @@ pub fn wait_for_other(class: &str, secs: u64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn admin_helper_requires_an_exact_operation_and_an_account() {
+        for verb in ["install", "uninstall"] {
+            let sid = "S-1-5-21-1";
+            let args = [verb.to_string(), sid.to_string()];
+            let op = if verb == "install" { Op::Install } else { Op::Uninstall };
+            assert_eq!(helper_request(&args), Ok((op, Some(sid))));
+            assert_eq!(helper_request(&args[..1]), Err(ERR_USAGE));
+            assert_eq!(helper_request(&[verb.into(), String::new()]), Err(ERR_USAGE));
+            assert_eq!(helper_request(&[verb.into(), sid.into(), "extra".into()]), Err(ERR_USAGE));
+        }
+        assert_eq!(helper_request(&["other".into(), "S-1-5-21-1".into()]), Err(ERR_USAGE));
+    }
 
     #[test]
     fn task_xml_is_escaped() {
