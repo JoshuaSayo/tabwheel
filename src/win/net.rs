@@ -26,7 +26,7 @@ fn last_error(what: &str) -> String {
     }
 }
 
-pub fn get(url: &str, user_agent: &str) -> Result<Vec<u8>, String> {
+pub fn get(url: &str, user_agent: &str, limit: u64) -> Result<Vec<u8>, String> {
     let rest = url.strip_prefix("https://").ok_or("Only HTTPS is allowed.")?;
     let (host, path) = match rest.find('/') {
         Some(i) => (&rest[..i], &rest[i..]),
@@ -42,7 +42,9 @@ pub fn get(url: &str, user_agent: &str) -> Result<Vec<u8>, String> {
         // TLS 1.3 isn't known to older Windows 10 builds; fall back to 1.2 only.
         if WinHttpSetOption(session.0, WINHTTP_OPTION_SECURE_PROTOCOLS, &protocols as *const u32 as *const c_void, 4) == 0 {
             let p12 = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
-            WinHttpSetOption(session.0, WINHTTP_OPTION_SECURE_PROTOCOLS, &p12 as *const u32 as *const c_void, 4);
+            if WinHttpSetOption(session.0, WINHTTP_OPTION_SECURE_PROTOCOLS, &p12 as *const u32 as *const c_void, 4) == 0 {
+                return Err(last_error("setting the TLS version"));
+            }
         }
         let connect = Handle(WinHttpConnect(session.0, wide(host).as_ptr(), INTERNET_DEFAULT_HTTPS_PORT, 0));
         if connect.0.is_null() {
@@ -63,7 +65,9 @@ pub fn get(url: &str, user_agent: &str) -> Result<Vec<u8>, String> {
         }
         // Follow redirects (release files live on another host), but never from HTTPS to HTTP.
         let policy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
-        WinHttpSetOption(request.0, WINHTTP_OPTION_REDIRECT_POLICY, &policy as *const u32 as *const c_void, 4);
+        if WinHttpSetOption(request.0, WINHTTP_OPTION_REDIRECT_POLICY, &policy as *const u32 as *const c_void, 4) == 0 {
+            return Err(last_error("requiring secure redirects"));
+        }
 
         let headers = wide("Accept: application/vnd.github+json\r\n");
         if WinHttpSendRequest(request.0, headers.as_ptr(), u32::MAX, std::ptr::null(), 0, 0, 0) == 0 {
@@ -92,14 +96,17 @@ pub fn get(url: &str, user_agent: &str) -> Result<Vec<u8>, String> {
                 break;
             }
             let start = body.len();
+            if start as u64 + u64::from(avail) > limit {
+                return Err("The download was unexpectedly large.".into());
+            }
             body.resize(start + avail as usize, 0);
             let mut read = 0u32;
             if WinHttpReadData(request.0, body[start..].as_mut_ptr() as *mut c_void, avail, &mut read) == 0 {
                 return Err(last_error("downloading"));
             }
             body.truncate(start + read as usize);
-            if body.len() > 256 << 20 {
-                return Err("The download was unexpectedly large.".into());
+            if read == 0 {
+                break;
             }
         }
         match status {

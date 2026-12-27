@@ -118,8 +118,8 @@ struct App {
 pub fn run() {
     let args: Vec<String> = std::env::args().collect();
     // Run by the UAC prompt to set up or remove "Run as administrator"; see admin.rs.
-    if let Some(i) = args.iter().position(|a| a == "--admin-task") {
-        std::process::exit(admin::helper(&args[i + 1..]));
+    if args.get(1).is_some_and(|a| a == "--admin-task") {
+        std::process::exit(admin::helper(&args[2..]));
     }
     let updated = args.iter().any(|a| a == "--updated");
     // Started by the "Run as administrator" task, right after the normal copy stepped aside.
@@ -506,28 +506,75 @@ fn old_exe_path(exe: &std::path::Path) -> std::path::PathBuf {
 /// into place, start it. Any failure puts things back.
 fn install_exe(bytes: &[u8]) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let stem = exe.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "TabWheel".into());
-    let new = exe.with_file_name(format!("{stem}.new.exe"));
-    let old = old_exe_path(&exe);
-    let folder = exe.parent().map(|p| p.display().to_string()).unwrap_or_default();
-    std::fs::write(&new, bytes).map_err(|_| format!("TabWheel can't write to {folder}. Download the new version from tabwheel.vercel.app instead."))?;
-    let _ = std::fs::remove_file(&old);
-    if let Err(e) = std::fs::rename(&exe, &old) {
-        let _ = std::fs::remove_file(&new);
-        return Err(format!("Couldn't replace TabWheel.exe ({e})."));
-    }
-    if let Err(e) = std::fs::rename(&new, &exe) {
-        let _ = std::fs::rename(&old, &exe);
-        let _ = std::fs::remove_file(&new);
-        return Err(format!("Couldn't replace TabWheel.exe ({e})."));
-    }
-    if let Err(e) = std::process::Command::new(&exe).arg("--updated").env_remove(update::TEST_DIR_VAR).spawn() {
-        let _ = std::fs::rename(&exe, &new);
-        let _ = std::fs::rename(&old, &exe);
-        let _ = std::fs::remove_file(&new);
-        return Err(format!("Couldn't start the new version ({e})."));
+    replace_exe(&exe, bytes, || {
+        std::process::Command::new(&exe).arg("--updated").env_remove(update::TEST_DIR_VAR).spawn().map(|_| ())
+    })
+}
+
+fn move_without_overwriting(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::MoveFileW;
+
+    let path = |p: &std::path::Path| p.as_os_str().encode_wide().chain(Some(0)).collect::<Vec<_>>();
+    if unsafe { MoveFileW(path(from).as_ptr(), path(to).as_ptr()) } == 0 {
+        return Err(std::io::Error::last_os_error());
     }
     Ok(())
+}
+
+fn replace_exe(exe: &std::path::Path, bytes: &[u8], restart: impl FnOnce() -> std::io::Result<()>) -> Result<(), String> {
+    let dir = exe.parent().ok_or("Can't tell where TabWheel is installed.")?;
+    let new = update::stage_executable(dir, bytes).map_err(|e| format!("Couldn't write the update in {} ({e}).", dir.display()))?;
+    let old = old_exe_path(exe);
+    move_without_overwriting(exe, &old).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AlreadyExists {
+            format!("A backup already exists at {}. Close older copies, move the backup elsewhere and retry.", old.display())
+        } else {
+            format!("Couldn't back up TabWheel.exe ({e}).")
+        }
+    })?;
+    put_update_in_place(new, exe, &old)?;
+    if let Err(e) = lock_verified_exe(exe, bytes).and_then(|_guard| restart()) {
+        if let Err(restore) = std::fs::rename(&old, exe) {
+            return Err(format!("Couldn't start the update ({e}) or restore the previous copy at {} ({restore}).", old.display()));
+        }
+        return Err(format!("Couldn't start the new version ({e}). The previous version was restored."));
+    }
+    Ok(())
+}
+
+fn put_update_in_place(new: tempfile::TempPath, exe: &std::path::Path, old: &std::path::Path) -> Result<(), String> {
+    if let Err(e) = new.persist_noclobber(exe) {
+        // Another file may have appeared after we moved the running copy. Leave both intact.
+        if let Err(restore) = move_without_overwriting(old, exe) {
+            return Err(format!("Couldn't replace TabWheel.exe ({}). The previous copy is at {} ({restore}).", e.error, old.display()));
+        }
+        return Err(format!("Couldn't replace TabWheel.exe ({}). The previous version was restored.", e.error));
+    }
+    Ok(())
+}
+
+/// Keep the verified file open without write or delete sharing until Windows starts it.
+fn lock_verified_exe(exe: &std::path::Path, expected: &[u8]) -> std::io::Result<std::fs::File> {
+    use std::io::{Error, ErrorKind, Read};
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ};
+
+    let mut file = std::fs::File::options().read(true).share_mode(FILE_SHARE_READ).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT).open(exe)?;
+    let info = file.metadata()?;
+    let changed = || Error::new(ErrorKind::InvalidData, "the installed file does not match the verified download");
+    if !info.is_file() || info.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 || info.len() != expected.len() as u64 {
+        return Err(changed());
+    }
+    let mut buffer = [0; 16384];
+    for chunk in expected.chunks(buffer.len()) {
+        let actual = &mut buffer[..chunk.len()];
+        file.read_exact(actual)?;
+        if actual != chunk {
+            return Err(changed());
+        }
+    }
+    Ok(file)
 }
 
 /// The tray menu runs a modal loop, so the app state isn't borrowed while it's open.
@@ -640,8 +687,8 @@ impl App {
                 Action::OpenSettingsFile => {
                     self.session.settings.save();
                     let path = settings::file_path().to_string_lossy().into_owned();
-                    if !native::shell_open(&path) {
-                        let _ = std::process::Command::new("notepad.exe").arg(&path).spawn();
+                    if !native::shell_open(&path) && !admin::open_in_notepad(&path) {
+                        native::message_box(&format!("Couldn't open the settings file. You can edit it at {path}."));
                     }
                 }
                 Action::PlayTick => sounds::play(Sound::Tick),
@@ -679,11 +726,7 @@ impl App {
         let hwnd = self.hwnd as isize;
         let tx = self.admin_tx.clone();
         std::thread::spawn(move || {
-            let r = if !on && !admin::is_elevated() && !admin::task_exists() {
-                Ok(()) // nothing was set up, so nothing to remove (and no prompt)
-            } else {
-                admin::setup(if on { admin::Op::Install } else { admin::Op::Uninstall }, parent as HWND)
-            };
+            let r = admin::setup(if on { admin::Op::Install } else { admin::Op::Uninstall }, parent as HWND);
             let _ = tx.send((on, r));
             unsafe { PostMessageW(hwnd as HWND, WM_APP_ADMIN, 0, 0) };
         });
@@ -990,5 +1033,85 @@ impl App {
         } else if let Some(exe) = item.exe.as_deref() {
             native::shell_open(exe); // a pinned app that isn't running (or was uninstalled: nothing happens)
         }
+    }
+}
+
+#[cfg(test)]
+mod install_tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn protect_the_verified_copy_until_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("Test app.exe");
+        let sibling = dir.path().join("Test app.new.exe");
+        fs::write(&exe, b"original").unwrap();
+        fs::write(&sibling, b"unrelated").unwrap();
+        replace_exe(&exe, b"verified", || {
+            assert_eq!(fs::read(&exe)?, b"verified");
+            assert!(fs::OpenOptions::new().write(true).open(&exe).is_err());
+            assert!(fs::rename(&exe, dir.path().join("moved")).is_err());
+            Ok(())
+        }).unwrap();
+        assert_eq!(fs::read(&sibling).unwrap(), b"unrelated");
+        assert_eq!(fs::read(old_exe_path(&exe)).unwrap(), b"original");
+        assert_eq!(fs::read(&exe).unwrap(), b"verified");
+    }
+
+    #[test]
+    fn failed_restart_restores_the_previous_executable() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("App.exe");
+        fs::write(&exe, b"original").unwrap();
+        assert!(replace_exe(&exe, b"verified", || Err(std::io::Error::other("start failed"))).is_err());
+        assert_eq!(fs::read(&exe).unwrap(), b"original");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn reject_changed_bytes_or_length_and_preserve_an_existing_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("App.exe");
+        let backup = old_exe_path(&exe);
+        fs::write(&exe, b"original").unwrap();
+        fs::write(&backup, b"unrelated").unwrap();
+        assert!(lock_verified_exe(&exe, b"changed!").is_err());
+        assert!(lock_verified_exe(&exe, b"short").is_err());
+        let error = replace_exe(&exe, b"verified", || panic!("should not start")).unwrap_err();
+        assert!(error.contains("App.old.exe"));
+        assert_eq!(fs::read(&exe).unwrap(), b"original");
+        assert_eq!(fs::read(&backup).unwrap(), b"unrelated");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn a_conflicting_destination_is_not_overwritten_during_recovery() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("App.exe");
+        let backup = old_exe_path(&exe);
+        fs::write(&backup, b"original").unwrap();
+        let new = update::stage_executable(dir.path(), b"verified").unwrap();
+        fs::write(&exe, b"conflict").unwrap();
+        let error = put_update_in_place(new, &exe, &backup).unwrap_err();
+        assert!(error.contains("App.old.exe"));
+        assert_eq!(fs::read(&exe).unwrap(), b"conflict");
+        assert_eq!(fs::read(&backup).unwrap(), b"original");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn windows_can_launch_the_locked_test_runner() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("Test runner.exe");
+        fs::write(&exe, b"original").unwrap();
+        let runner = fs::read(std::env::current_exe().unwrap()).unwrap();
+        replace_exe(&exe, &runner, || {
+            // List tests only. Do not launch the app or run the tests recursively.
+            let output = std::process::Command::new(&exe).arg("--list").output()?;
+            assert!(output.status.success());
+            assert!(String::from_utf8_lossy(&output.stdout).contains("windows_can_launch_the_locked_test_runner"));
+            Ok(())
+        }).unwrap();
     }
 }

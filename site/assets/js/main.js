@@ -1,7 +1,7 @@
 import { initDemo } from './demo.js';
 import { initDial } from './dial.js';
 import { Sounds } from './sounds.js';
-import { releaseAsset } from './release.js';
+import { releaseAsset, updateDownloadLinks } from './release.js';
 
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -71,7 +71,7 @@ fetch('https://api.github.com/repos/JoshuaSayo/tabwheel/releases/latest', { head
     }
     for (const [platform, file] of Object.entries({ windows: exe, linux })) {
       if (!file) continue;
-      document.querySelectorAll(`a[href="${file.latest}"]`).forEach((link) => { link.href = file.tracked; });
+      updateDownloadLinks(document.links, file);
       const row = verify?.querySelector(`[data-verify="${platform}"]`);
       if (!row || !file.checksum) continue;
       row.querySelector('[data-verify-sum]').textContent = file.checksum;

@@ -1,6 +1,6 @@
 [package]
 name = "tabwheel"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2021"
 rust-version = "1.85"
 description = "Alt+Tab, but it's a weapon wheel. Hold Alt, tap Tab, flick, let go."
@@ -12,8 +12,9 @@ publish = false
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd", "png-format"] }
 ab_glyph = "0.2"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = "1.0.157"
 sha2 = { version = "0.10", default-features = false }
+tempfile = "3.27"
 
 [build-dependencies]
 embed-resource = "3"
@@ -35,6 +36,7 @@ features = [
     "Win32_Security",
     "Win32_Security_Authorization",
     "Win32_System_Threading",
+    "Win32_System_WindowsProgramming",
     "Win32_UI_Controls",
     "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",
@@ -43,9 +45,12 @@ features = [
 ]
 
 [target.'cfg(target_os = "linux")'.dependencies]
+flate2 = "1"
+tar = { version = "0.4.47", default-features = false }
+ureq = { version = "3.6.1", default-features = false, features = ["rustls", "platform-verifier", "socks-proxy"] }
 x11rb = { version = "0.14", features = ["randr", "shm"] }
 libc = "0.2"
-ksni = { version = "0.3", default-features = false, features = ["blocking", "async-io"] }
+ksni = { version = "0.4", default-features = false, features = ["blocking", "zruntime"] }
 cpal = "0.18"
 
 [profile.release]

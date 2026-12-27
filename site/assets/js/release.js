@@ -1,5 +1,5 @@
 const releases = 'https://github.com/JoshuaSayo/tabwheel/releases';
-// Download Tracker notes the visitor's country, then redirects to the same GitHub file.
+// Only buttons with a country notice use Download Tracker.
 const tracker = 'https://download-tracker-sooty.vercel.app/dl/tabwheel';
 const files = { windows: 'TabWheel.exe', linux: 'TabWheel-linux-x86_64.tar.gz' };
 
@@ -18,4 +18,11 @@ export function releaseAsset(release, platform) {
     latest: `${releases}/latest/download/${name}`,
     notes: `${releases}/tag/${tag}`,
   };
+}
+
+// Pin both routes to the version whose checksum is displayed. Plain links stay on GitHub.
+export function updateDownloadLinks(links, file) {
+  for (const link of links) {
+    if (link.href === file.latest) link.href = Object.hasOwn(link.dataset, 'countDownload') ? file.tracked : file.url;
+  }
 }

@@ -6,6 +6,7 @@
 //! normal app grab global keys, capture the screen or list other apps' windows.
 
 mod apps;
+mod archive;
 pub mod net;
 pub mod audio;
 mod overlay;
@@ -202,35 +203,10 @@ fn install_binary(tarball: &[u8]) -> Result<(), String> {
     let exe = std::path::PathBuf::from(exe.to_string_lossy().trim_end_matches(" (deleted)"));
     let dir = exe.parent().ok_or("Can't tell where TabWheel is installed.")?.to_path_buf();
 
-    // Pull the binary out with tar (feeding stdin from a thread so a full pipe can't deadlock).
-    let mut child = Process::new("tar")
-        .args(["-xzO", "-f", "-", "TabWheel-linux-x86_64/tabwheel"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| "TabWheel needs the tar command to install updates.".to_string())?;
-    let mut stdin = child.stdin.take().ok_or("tar failed")?;
-    let data = tarball.to_vec();
-    let feeder = std::thread::spawn(move || {
-        let _ = stdin.write_all(&data);
-    });
-    let out = child.wait_with_output().map_err(|e| e.to_string())?;
-    let _ = feeder.join();
-    let bin = out.stdout;
-    if !out.status.success() || bin.len() < 1024 || &bin[..4] != b"\x7fELF" {
-        return Err("The update file didn't contain TabWheel.".into());
-    }
-
-    let tmp = dir.join(".tabwheel.new");
+    let bin = archive::binary(tarball).map_err(|_| "The update didn't contain a valid TabWheel binary.".to_string())?;
     let cant = || format!("TabWheel can't write to {}. Download the new version from tabwheel.vercel.app instead.", dir.display());
-    std::fs::write(&tmp, &bin).map_err(|_| cant())?;
-    use std::os::unix::fs::PermissionsExt;
-    let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755));
-    if std::fs::rename(&tmp, &exe).is_err() {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(cant());
-    }
+    let tmp = update::stage_executable(&dir, &bin).map_err(|_| cant())?;
+    tmp.persist(&exe).map_err(|_| cant())?;
     let mut p = Process::new(&exe);
     p.arg("--updated").env_remove(update::TEST_DIR_VAR).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     unsafe {
