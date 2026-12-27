@@ -339,6 +339,14 @@ mod tests {
     }
 
     #[test]
+    fn release_sizes_are_bounded_before_download() {
+        let sample = |n: u64| SAMPLE.replace("\"size\": 3", &format!("\"size\": {n}"));
+        assert!(parse_latest(&sample(256 << 20), "TabWheel.exe").is_ok());
+        assert!(parse_latest(&sample((256 << 20) + 1), "TabWheel.exe").is_err());
+        assert!(parse_latest(&sample(u64::MAX), "TabWheel.exe").is_err());
+    }
+
+    #[test]
     fn requires_matching_url_size_and_full_checksum() {
         for bad in [
             SAMPLE.replace("releases/download/v0.4.0/", "releases/download/v0.3.0/"),
