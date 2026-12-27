@@ -70,7 +70,8 @@ h1 em { display: inline-block; color: var(--accent); transform: skew(-9deg); fon
 .compat a { color: inherit; text-decoration: none; }
 .compat a:hover { text-decoration: underline; color: white; }
 .download-note, .dl-direct { font-size: 14px; color: var(--muted); text-wrap: pretty; }
-.hero .download-note { margin-top: 8px; }
+.hero .download-note { margin-top: 8px; color: #e0e7f2; text-shadow: 0 1px 4px #060c19; }
+.hero .download-note a { font-weight: 600; }
 .download-note a { white-space: nowrap; }
 .phone-note { display: none; }
 

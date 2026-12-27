@@ -96,7 +96,8 @@ desktop. Picking one slides you over to that desktop and focuses the app.
 ## Install on Windows
 
 1. **Download** [`TabWheel.exe`](https://github.com/JoshuaSayo/tabwheel/releases/latest/download/TabWheel.exe) from the latest [release](../../releases/latest). It's standalone, so it needs nothing installed.
-2. **[Check the download](#check-your-download)** before opening it, then **run it.** Windows SmartScreen may show a blue *"Windows protected your PC"* box because the app isn't code-signed yet. Click **More info**, then **Run anyway**.
+2. **[Check the download](#check-your-download)** before opening it. TabWheel is unsigned, so Windows SmartScreen
+   may show a warning. Review the release and any antivirus alerts. If you're unsure, leave the file unopened.
 3. **Set it up.** The first time, a welcome window opens where you choose whether TabWheel starts with Windows, how it
    updates, and how the wheel looks and moves. Then **hold Alt and press Tab**. A wheel icon sits in your system tray;
    click it any time to get back to the settings.
@@ -128,10 +129,19 @@ sha256sum TabWheel-linux-x86_64.tar.gz
 A matching hash confirms that the download matches the published file. It cannot establish that the software is safe.
 Review any antivirus warnings and the VirusTotal report when available. You can also [build from source](#build-from-source).
 
-The exe's properties name the publisher (JoshuaSayo), the version and this repository. TabWheel isn't code-signed, and
-a keyboard hook plus screen capture plus self-updating is what some heuristic antivirus engines look for, so one or
-two lesser-known engines on VirusTotal sometimes flag a release. Those are false positives and get reported to the
-vendor.
+The Windows app uses a keyboard hook for Alt+Tab and captures the screen for the frozen backdrop. The updater
+starts the new copy after verifying the download. The optional administrator setting uses Windows Task Scheduler.
+These features can trigger security warnings. If you see one, include the alert name, version and SHA-256 when
+[reporting it](../../issues).
+
+### What the website counts
+
+The [website](https://tabwheel.vercel.app/) uses a redirect to count download clicks by country and by UTC day.
+Vercel estimates the country from the connection's IP address. The counter uses the browser's user agent to filter
+bots before redirecting to GitHub. The counter cannot tell whether anyone installed the app.
+
+To skip this counter, use the [direct GitHub links](https://tabwheel.vercel.app/#direct-downloads) or the download
+buttons in this README. The desktop updater also goes straight to GitHub.
 
 ## Linux
 
@@ -176,7 +186,7 @@ Wayland it shows a message and exits. Pick the **Xorg / X11** session on your lo
   `~/.config/autostart/tabwheel.desktop`.
 * Updates replace the `tabwheel` binary where it is (normally `~/.local/bin`). The update prompt comes as a desktop
   notification with an **Update now** button when your desktop supports that, and in the settings window otherwise.
-  Downloads use `curl` (or `wget`).
+  TabWheel downloads the archive over HTTPS using the system trust store and reads the executable in memory.
 * Settings live in `~/.config/tabwheel/settings.json` (same format as on Windows, below).
 * Desktop tabs follow your workspaces (`_NET_WM_DESKTOP`), so they work with any EWMH window manager.
 
@@ -271,7 +281,8 @@ Double-click **`publish.bat`** to get a standalone `TabWheel.exe` in `dist\`. No
 
 `cargo test --locked --release` runs the app tests, including the release-only check that ignores local update
 fixtures. Run `node --test tests/site.test.mjs` with Node.js 22.7+ to test the browser wheel and download metadata.
-Pushes to main and pull requests build both versions.
+Pushes to main and pull requests build both versions. To check known dependency advisories, run
+[`cargo audit`](https://rustsec.org/) and `npm audit --prefix site --package-lock-only --ignore-scripts`.
 
 **Releasing:** bump `version` in `Cargo.toml` and merge to main. The build then creates a release `v<version>` with
 `TabWheel.exe` and `TabWheel-linux-x86_64.tar.gz` attached.
