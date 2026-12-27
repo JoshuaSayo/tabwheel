@@ -43,6 +43,7 @@ features = [
 ]
 
 [target.'cfg(target_os = "linux")'.dependencies]
+ureq = { version = "3.6.1", default-features = false, features = ["rustls", "platform-verifier", "socks-proxy"] }
 x11rb = { version = "0.14", features = ["randr", "shm"] }
 libc = "0.2"
 ksni = { version = "0.3", default-features = false, features = ["blocking", "async-io"] }

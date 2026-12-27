@@ -14,6 +14,8 @@ const LATEST: &str = "https://api.github.com/repos/JoshuaSayo/tabwheel/releases/
 /// Where a release download is allowed to come from.
 const DOWNLOAD_PREFIX: &str = "https://github.com/JoshuaSayo/tabwheel/releases/download/";
 pub const USER_AGENT: &str = concat!("TabWheel/", env!("CARGO_PKG_VERSION"));
+const MAX_METADATA_BYTES: u64 = 4 << 20;
+const MAX_DOWNLOAD_BYTES: u64 = 256 << 20;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Release {
@@ -116,13 +118,13 @@ pub fn asset_name() -> Option<&'static str> {
 }
 
 #[cfg(windows)]
-fn http_get(url: &str) -> Result<Vec<u8>, String> {
-    crate::win::net::get(url, USER_AGENT)
+fn http_get(url: &str, limit: u64) -> Result<Vec<u8>, String> {
+    crate::win::net::get(url, USER_AGENT, limit)
 }
 
 #[cfg(target_os = "linux")]
-fn http_get(url: &str) -> Result<Vec<u8>, String> {
-    crate::linux::net::get(url, USER_AGENT)
+fn http_get(url: &str, limit: u64) -> Result<Vec<u8>, String> {
+    crate::linux::net::get(url, USER_AGENT, limit)
 }
 
 /// Check in the background. `wake` is called after the event is sent.
@@ -169,7 +171,7 @@ fn check() -> Result<Option<Release>, String> {
     let asset = asset_name().ok_or("There are no ready-made updates for this kind of computer.")?;
     let body = match test_dir() {
         Some(d) => std::fs::read(d.join("latest.json")).map_err(|e| e.to_string())?,
-        None => http_get(LATEST)?,
+        None => http_get(LATEST, MAX_METADATA_BYTES)?,
     };
     let text = String::from_utf8_lossy(&body);
     // Only a newer release needs a file for this platform; an older one just means "up to date".
@@ -199,7 +201,7 @@ fn download(r: &Release) -> Result<Vec<u8>, String> {
     if !r.url.starts_with(DOWNLOAD_PREFIX) {
         return Err("The update isn't hosted where TabWheel expects it, so it wasn't downloaded.".into());
     }
-    let bytes = http_get(&r.url)?;
+    let bytes = http_get(&r.url, r.size)?;
     verify(&bytes, r)?;
     Ok(bytes)
 }
@@ -250,7 +252,7 @@ pub fn parse_latest(json: &str, asset: &str) -> Result<Release, String> {
         .filter(|digest| digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()))
         .ok_or_else(|| format!("Version {version} has no checksum, so it can't be installed safely."))?
         .to_string();
-    let size = a.get("size").and_then(|s| s.as_u64()).filter(|&n| n > 0)
+    let size = a.get("size").and_then(|s| s.as_u64()).filter(|n| (1..=MAX_DOWNLOAD_BYTES).contains(n))
         .ok_or_else(|| format!("Version {version} has no valid file size."))?;
     let notes = summarize(v.get("body").and_then(|b| b.as_str()).unwrap_or_default());
     Ok(Release { version, notes, url, sha256, size })
