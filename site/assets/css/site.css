@@ -69,6 +69,9 @@ h1 em { display: inline-block; color: var(--accent); transform: skew(-9deg); fon
 .compat { margin-top: 18px; font-size: 14px; color: #c4cede; }
 .compat a { color: inherit; text-decoration: none; }
 .compat a:hover { text-decoration: underline; color: white; }
+.download-note, .dl-direct { font-size: 14px; color: var(--muted); text-wrap: pretty; }
+.hero .download-note { margin-top: 8px; }
+.download-note a { white-space: nowrap; }
 .phone-note { display: none; }
 
 /* Eight wedges and the app under the pointer. All dimensions follow the dial. */
@@ -320,9 +323,13 @@ h1 em { display: inline-block; color: var(--accent); transform: skew(-9deg); fon
   background: linear-gradient(100deg, #0c1320fa, #0c1320ce), url('/assets/img/alpine-dusk.jpg') center / cover;
 }
 .dl-copy h2 { margin-bottom: 14px; }
-.dl-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 26px; font: 500 14px var(--mono); color: var(--muted); }
+.dl-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 16px; font: 500 14px var(--mono); color: var(--muted); }
 .dl-meta span:empty { display: none; }
 .dl-copy { min-width: 0; }
+.dl-copy .download-note { margin-bottom: 12px; }
+.dl-direct { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; margin-top: 16px; }
+.dl-direct span { display: flex; gap: 16px; }
+.dl-direct a { padding-block: 5px; font-weight: 600; }
 .dl-verify { scroll-margin-top: 100px; }
 .dl-verify summary { cursor: pointer; color: var(--accent-2); font-weight: 600; }
 .dl-verify div, .dl-verify p { margin-top: 12px; color: var(--muted); }
@@ -356,6 +363,7 @@ h1 em { display: inline-block; color: var(--accent); transform: skew(-9deg); fon
 .faq summary::after { content: ''; position: absolute; right: 22px; top: 50%; width: 12px; height: 12px; margin-top: -8px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); transition: transform .2s; }
 .faq details[open] summary::after { transform: rotate(-135deg); margin-top: -2px; }
 .faq details p { padding: 0 12px 20px 0; color: var(--muted); }
+.faq code { overflow-wrap: anywhere; }
 .support { background: var(--bg-2); padding-block: 64px; border-top: 1px solid var(--line); }
 .kofi-card { display: flex; align-items: center; justify-content: center; gap: 64px; }
 .kofi-art svg { width: clamp(120px, 18vw, 190px); height: auto; }

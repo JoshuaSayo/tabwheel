@@ -67,7 +67,7 @@
           <h1 id="intro">Alt+Tab,<br><em>reloaded.</em></h1>
           <p class="lede">Turn your open windows into a game-style wheel. Hold Alt, tap Tab, and flick to the app you want.</p>
           <div class="cta-row">
-            <a class="btn btn-primary btn-lg" href="https://github.com/JoshuaSayo/tabwheel/releases/latest/download/TabWheel.exe" data-download>
+            <a class="btn btn-primary btn-lg" href="https://github.com/JoshuaSayo/tabwheel/releases/latest/download/TabWheel.exe" data-download data-count-download aria-describedby="hero-counter">
               <svg width="18" height="18" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M0 0h9.3v9.3H0zm10.7 0H20v9.3h-9.3zM0 10.7h9.3V20H0zm10.7 0H20V20h-9.3z"/></svg>
               Download for Windows
             </a>
@@ -76,7 +76,8 @@
               Try live demo
             </a>
           </div>
-          <p class="compat">Free <span>·</span> Windows 10 &amp; 11 <span>·</span> <a href="https://github.com/JoshuaSayo/tabwheel/releases/latest/download/TabWheel-linux-x86_64.tar.gz">Linux (X11) ↗</a></p>
+          <p class="compat">Free <span>·</span> Windows 10 &amp; 11 <span>·</span> <a href="https://github.com/JoshuaSayo/tabwheel/releases/latest/download/TabWheel-linux-x86_64.tar.gz" data-count-download aria-describedby="hero-counter">Linux (X11) ↗</a></p>
+          <p class="download-note" id="hero-counter">We count download clicks by country. <a href="#direct-downloads">Skip the counter</a></p>
           <button type="button" class="phone-note" data-share>Send to my computer ↗</button>
         </div>
         <div class="selector">
@@ -267,14 +268,22 @@
             <p class="kicker"><i></i>Free for Windows &amp; Linux</p>
             <h2>Get TabWheel.</h2>
             <p class="dl-meta"><span data-release-version>Latest release</span><span data-release-date></span><span data-release-size>Windows 10 &amp; 11, 64-bit</span></p>
-            <a class="btn btn-primary btn-lg" href="https://github.com/JoshuaSayo/tabwheel/releases/latest/download/TabWheel.exe" data-download>
+            <p class="download-note" id="release-counter">We count download clicks by country and day. GitHub serves the files.</p>
+            <a class="btn btn-primary btn-lg" href="https://github.com/JoshuaSayo/tabwheel/releases/latest/download/TabWheel.exe" data-download data-count-download aria-describedby="release-counter">
               <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M11 3h2v9.6l3.3-3.3 1.4 1.4L12 16.4l-5.7-5.7 1.4-1.4 3.3 3.3V3Zm-7 15h16v2H4v-2Z"/></svg>
               Download TabWheel.exe
             </a>
-            <a class="btn btn-ghost btn-lg" href="https://github.com/JoshuaSayo/tabwheel/releases/latest/download/TabWheel-linux-x86_64.tar.gz">
+            <a class="btn btn-ghost btn-lg" href="https://github.com/JoshuaSayo/tabwheel/releases/latest/download/TabWheel-linux-x86_64.tar.gz" data-count-download aria-describedby="release-counter">
               <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M11 3h2v9.6l3.3-3.3 1.4 1.4L12 16.4l-5.7-5.7 1.4-1.4 3.3 3.3V3Zm-7 15h16v2H4v-2Z"/></svg>
               Linux (X11)
             </a>
+            <p class="dl-direct" id="direct-downloads">
+              Skip the counter with a direct GitHub download.
+              <span>
+                <a href="https://github.com/JoshuaSayo/tabwheel/releases/latest/download/TabWheel.exe" data-download aria-label="Download for Windows directly from GitHub">Windows</a>
+                <a href="https://github.com/JoshuaSayo/tabwheel/releases/latest/download/TabWheel-linux-x86_64.tar.gz" aria-label="Download for Linux directly from GitHub">Linux</a>
+              </span>
+            </p>
             <p class="dl-alt"><span data-release-size-linux>Linux: 64-bit, X11 sessions</span> · <a href="https://github.com/JoshuaSayo/tabwheel#linux">Linux setup</a></p>
             <details class="dl-alt dl-verify" id="verify">
               <summary>Verify your download (SHA-256)</summary>
@@ -311,8 +320,8 @@
             <p>Run <code>TabWheel.exe</code> as a normal user. Only the optional administrator mode installs a second copy in Program Files and creates a scheduled task.</p>
           </article>
           <article class="trust-card">
-            <h3>No tracking, updates that ask</h3>
-            <p>No telemetry or account required. TabWheel checks GitHub shortly after it starts and then daily, then asks before installing by default. Turn off automatic checks and you can still check manually.</p>
+            <h3>App updates go straight to GitHub</h3>
+            <p>The desktop app sends no usage telemetry and needs no account. It checks GitHub directly for updates and asks before installing by default. You can turn off automatic checks.</p>
           </article>
           <article class="trust-card">
             <h3>Built by GitHub, from public code</h3>
@@ -335,6 +344,12 @@
           <details>
             <summary>Is TabWheel really free?</summary>
             <p>Yes. No trial, no ads, no paid tier. Donations on <a href="https://ko-fi.com/deuswa">Ko-fi</a> are optional.</p>
+          </details>
+          <details>
+            <summary>What does the download counter record?</summary>
+            <p>Once release details load, the main download buttons send you through <code>download-tracker-sooty.vercel.app</code> to GitHub. The <code>/download</code> and <code>/download/linux</code> shortcuts always use this route.</p>
+            <p>Vercel estimates your country from your IP address. The counter checks your browser’s user agent to filter out bots and keeps click totals by country and by day (UTC).</p>
+            <p>Use the <a href="#direct-downloads">direct GitHub downloads</a> to skip the counter. The desktop app also goes straight to GitHub for updates.</p>
           </details>
           <details>
             <summary>Is it safe? Why does Windows warn me?</summary>
