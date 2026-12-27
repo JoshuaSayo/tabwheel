@@ -23,7 +23,11 @@ pub fn get(url: &str, user_agent: &str, limit: u64) -> Result<Vec<u8>, String> {
     if response.status() != 200 {
         return Err(format!("GitHub answered with an error ({}).", response.status()));
     }
-    response.into_body().into_with_config().limit(limit).read_to_vec().map_err(describe)
+    read_body(response.into_body(), limit)
+}
+
+fn read_body(body: ureq::Body, limit: u64) -> Result<Vec<u8>, String> {
+    body.into_with_config().limit(limit).read_to_vec().map_err(describe)
 }
 
 fn describe(error: ureq::Error) -> String {
@@ -32,5 +36,18 @@ fn describe(error: ureq::Error) -> String {
         ureq::Error::StatusCode(404) => "No release was found on GitHub.".into(),
         ureq::Error::BodyExceedsLimit(_) => "The download was unexpectedly large.".into(),
         _ => "Couldn't reach GitHub. Check your internet connection.".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_https_and_no_bytes_over_the_declared_size() {
+        assert!(get("http://example.invalid/", "test", 3).is_err());
+        let body = || ureq::Body::builder().data(b"abc".to_vec());
+        assert_eq!(read_body(body(), 3).unwrap(), b"abc");
+        assert!(read_body(body(), 2).is_err());
     }
 }
